@@ -76,7 +76,7 @@ See `backend/.env.example` to switch on:
 - **MTN MoMo sandbox** (collections and disbursements), ported from the Tally app. Note the sandbox only accepts EUR.
 - **Postgres** via `DB_URL`, `DB_USER` and `DB_PASSWORD` (Neon or Railway).
 
-Deploy: `backend/Dockerfile`, or Railway with root directory `backend`.
+Deploy: `backend/Dockerfile`. The hackathon deploy runs on **Render (free)** with **Neon** Postgres, set up from `render.yaml` (Render → New → Blueprint). The free plan sleeps after 15 idle minutes, so open `/api/health` a few minutes before a demo.
 
 ## API (collector app)
 
