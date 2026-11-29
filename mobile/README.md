@@ -3,7 +3,10 @@
 The susu collector's phone app: see who has paid today, record a payment (cash or MTN MoMo) in two taps,
 show the receipt the trader just got by SMS, check a trader's savings and score, and pay out at cycle end.
 
-Expo SDK 54, expo-router, TypeScript. Runs in **Expo Go** on Android.
+Expo SDK 57, expo-router, TypeScript. Runs in **Expo Go** on iPhone and Android.
+
+> **iPhone:** Expo Go on iOS only runs the newest SDK. Keep App Store auto-updates off on the demo phone
+> until after the pitch; if Expo Go jumps to a newer SDK, the app needs upgrading (`npx expo install expo@^<sdk> --fix`).
 
 > Prototype with sample data. Demo login: **0244000001** / **tidewise123**.
 

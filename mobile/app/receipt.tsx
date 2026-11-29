@@ -65,11 +65,11 @@ export default function Receipt() {
             </Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={type.label}>Days saved</Text>
+            <Text style={type.label}>Days</Text>
             <Text style={styles.cycleBig}>{r.cycle.daysSaved}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={type.label}>Days left</Text>
+            <Text style={type.label}>Left</Text>
             <Text style={styles.cycleBig}>{r.cycle.daysLeft}</Text>
           </View>
         </Animated.View>

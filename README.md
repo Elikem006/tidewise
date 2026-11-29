@@ -103,7 +103,7 @@ All under `/api`, with `Authorization: Bearer <token>` except where noted.
 
 ```
 backend/   Spring Boot 3.5 service (Java 21): API, USSD, SMS, MoMo, score, web pages in src/main/resources/static
-mobile/    Collector app (Expo SDK 54, Expo Go): see mobile/README.md
+mobile/    Collector app (Expo SDK 57, Expo Go): see mobile/README.md
 ```
 
 Built on lessons and code from **Tally** (our earlier student expense app): the MTN MoMo client, JWT auth, the
