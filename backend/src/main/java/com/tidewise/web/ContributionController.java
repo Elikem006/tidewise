@@ -37,6 +37,12 @@ public class ContributionController {
         return contributions.refresh(CurrentCollector.id(), id);
     }
 
+    /** The full receipt (cycle totals and the SMS text) for a payment, e.g. once MoMo completes. */
+    @GetMapping("/api/contributions/{id}/receipt")
+    public Views.RecordResult receipt(@PathVariable Long id) {
+        return contributions.receipt(CurrentCollector.id(), id);
+    }
+
     @GetMapping("/api/contributions")
     public List<Views.ContributionView> forDay(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return contributions.forDay(CurrentCollector.id(), date == null ? LocalDate.now(clock) : date);

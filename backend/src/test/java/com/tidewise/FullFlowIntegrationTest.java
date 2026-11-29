@@ -78,6 +78,14 @@ class FullFlowIntegrationTest {
         JsonNode refreshed = call(get("/api/contributions/" + momo.at("/contribution/id").asLong()).header("Authorization", auth), 200);
         assertThat(refreshed.get("status").asText()).isEqualTo("COMPLETED");
 
+        // The app then fetches the full receipt for the completed MoMo payment
+        long momoId = momo.at("/contribution/id").asLong();
+        JsonNode momoReceipt = call(get("/api/contributions/" + momoId + "/receipt").header("Authorization", auth), 200);
+        assertThat(momoReceipt.at("/contribution/status").asText()).isEqualTo("COMPLETED");
+        assertThat(momoReceipt.get("smsPreview").asText()).contains(momo.at("/contribution/receiptCode").asText()).contains("MoMo");
+        assertThat(money(momoReceipt.at("/cycle/totalSaved"))).isEqualTo("30.00");
+        call(get("/api/contributions/" + momoId + "/receipt").header("Authorization", register("0200000009")), 404);
+
         // Trader on USSD: balance shows both payments, receipt check confirms the code
         assertThat(ussd("+233209000001", "")).startsWith("CON ").contains("Fatima");
         assertThat(ussd("+233209000001", "1")).startsWith("END ").contains("GHS30");

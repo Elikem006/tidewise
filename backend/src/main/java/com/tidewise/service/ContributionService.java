@@ -123,6 +123,25 @@ public class ContributionService {
         return view(c);
     }
 
+    /**
+     * The receipt for one payment, in the same shape as {@link #record}. The app calls this once a
+     * pending MoMo payment completes, so the collector sees the same receipt screen as for cash.
+     */
+    @Transactional
+    public Views.RecordResult receipt(Long collectorId, Long contributionId) {
+        Contribution c = repo.findById(contributionId).orElseThrow(() -> ApiException.notFound("Payment not found"));
+        if (!c.getCollector().getId().equals(collectorId)) throw ApiException.notFound("Payment not found");
+        check(c);
+        String first = Names.first(c.getTrader().getName());
+        String message = switch (c.getStatus()) {
+            case COMPLETED -> "Saved. Receipt sent to " + first + " by SMS.";
+            case PENDING -> "Waiting for " + first + " to approve on her phone.";
+            default -> c.getFailureReason() == null ? "This payment did not go through." : c.getFailureReason();
+        };
+        String preview = c.getStatus() == TxStatus.COMPLETED ? receiptText(c) : null;
+        return new Views.RecordResult(view(c), cycles.view(c.getCycle()), preview, message);
+    }
+
     @Transactional
     public void checkByReference(String ref) {
         repo.findByMomoReferenceId(ref).ifPresent(this::check);
