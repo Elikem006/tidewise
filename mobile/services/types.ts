@@ -78,6 +78,26 @@ export interface ScoreResult {
   summary?: string;
   tip?: string;
   factors?: ScoreFactor[];
+  /** Problem reports from the trader. Payments with an open report don't count in the score. */
+  openDisputes: number;
+  totalDisputes: number;
+}
+
+export interface DisputeView {
+  id: number;
+  contributionId: number;
+  receiptCode: string;
+  amount: number;
+  method: Method;
+  paymentDate: string;
+  traderId: number;
+  traderName: string;
+  reason: 'NOT_PAID' | 'WRONG_AMOUNT' | 'OTHER';
+  reasonLabel: string;
+  status: 'OPEN' | 'RESOLVED';
+  createdAt: string;
+  resolvedAt?: string;
+  resolutionNote?: string;
 }
 
 export interface TraderDetail {

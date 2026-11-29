@@ -8,6 +8,7 @@ import type { ContributionView, CycleView, Method, PayoutView, ScoreResult, Trad
 import { firstName, ghs, shortDate, timeOf } from '@/services/format';
 import { Screen } from '@/components/Screen';
 import { TopBar } from '@/components/TopBar';
+import { DisputesCard } from '@/components/DisputesCard';
 import { Banner, Button, Card, ProgressBar, Segmented, Skeleton, StatusPill } from '@/components/ui';
 import { colors, fonts, radius, space, type } from '@/theme';
 
@@ -160,8 +161,16 @@ export default function TraderScreen() {
           <Text style={type.small}>
             Saving since {shortDate(d.joinedOn)} · {ghs(d.totalSavedAllTime)} saved in total
           </Text>
-          <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.xs }}>
+          <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.xs, flexWrap: 'wrap' }}>
             <StatusPill status={s.todayStatus} />
+            {d.score && d.score.openDisputes > 0 ? (
+              <View style={styles.disputeBadge} accessible accessibilityLabel={`${d.score.openDisputes} open problem reports`}>
+                <Ionicons name="flag" size={16} color={colors.paper} />
+                <Text style={styles.disputeBadgeText}>
+                  {d.score.openDisputes} problem {d.score.openDisputes === 1 ? 'report' : 'reports'}
+                </Text>
+              </View>
+            ) : null}
           </View>
         </View>
 
@@ -215,6 +224,8 @@ export default function TraderScreen() {
         ) : null}
 
         {confirming && early ? confirmCard : null}
+
+        <DisputesCard traderId={s.id} reloadKey={d} onResolved={() => load()} />
 
         <ScoreCard score={d.score} />
 
@@ -321,6 +332,16 @@ function PaymentRow({ c }: { c: ContributionView }) {
 
 const styles = StyleSheet.create({
   body: { padding: space.lg, gap: space.lg, paddingBottom: space.xxxl },
+  disputeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: space.sm + 2,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    backgroundColor: colors.kola,
+  },
+  disputeBadgeText: { fontFamily: fonts.bold, fontSize: 15, color: colors.paper },
   cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: space.xs },
   numbers: { gap: space.xs },
   num: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },

@@ -30,6 +30,8 @@ import java.util.*;
  *   0244000002  Mariama Alhassan    — Aboabo Market, Tamale (fee: 3.33%)
  *   0244000003  Adwoa Serwaa        — Kejetia Market, Kumasi
  * Demo trader for USSD: Fatima Abdulai 0241000101, PIN 1234, share code 482913.
+ * Disputes demo: Ayishetu Mohammed (0241000102) has one OPEN problem report, share code 615204;
+ * Memunatu Alhassan (0241000104) has one RESOLVED report.
  */
 @Component
 public class DemoDataSeeder implements ApplicationRunner {
@@ -37,6 +39,8 @@ public class DemoDataSeeder implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(DemoDataSeeder.class);
     public static final String DEMO_PASSWORD = "tidewise123";
     public static final String DEMO_SHARE_CODE = "482913";
+    /** Opens Ayishetu's record on the lender page: shows a trader with an open dispute. */
+    public static final String DEMO_DISPUTE_SHARE_CODE = "615204";
 
     enum Habit {
         STRONG(0.96), GOOD(0.86), FAIR(0.72), IRREGULAR(0.5), DECLINING(0.92), NEW(0.9);
@@ -53,12 +57,13 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final ContributionRepository contributions;
     private final PayoutRepository payouts;
     private final ShareGrantRepository grants;
+    private final DisputeRepository disputes;
     private final PasswordEncoder encoder;
     private final Clock clock;
 
     public DemoDataSeeder(TideWiseProperties props, CollectorRepository collectors, TraderRepository traders,
                           SavingsCycleRepository cycles, ContributionRepository contributions, PayoutRepository payouts,
-                          ShareGrantRepository grants, PasswordEncoder encoder, Clock clock) {
+                          ShareGrantRepository grants, DisputeRepository disputes, PasswordEncoder encoder, Clock clock) {
         this.props = props;
         this.collectors = collectors;
         this.traders = traders;
@@ -66,6 +71,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         this.contributions = contributions;
         this.payouts = payouts;
         this.grants = grants;
+        this.disputes = disputes;
         this.encoder = encoder;
         this.clock = clock;
     }
@@ -137,8 +143,49 @@ public class DemoDataSeeder implements ApplicationRunner {
         g.setExpiresAt(Instant.now(clock).plus(Duration.ofDays(30)));
         grants.save(g);
 
+        seedDisputes();
+
         log.info("Seeded SAMPLE data: 3 collectors, {} traders, {} contributions in {} ms",
                 count, contributions.count(), System.currentTimeMillis() - t0);
+    }
+
+    /** One OPEN and one RESOLVED problem report (never on Fatima, whose demo flow must stay unchanged). */
+    private void seedDisputes() {
+        Trader ayishetu = traders.findByPhone(PhoneNumbers.normalize("0241000102")).orElseThrow();
+        Trader memunatu = traders.findByPhone(PhoneNumbers.normalize("0241000104")).orElseThrow();
+        Instant now = Instant.now(clock);
+
+        List<Contribution> a = contributions.findTop5ByTraderIdAndStatusOrderByRecordedAtDesc(ayishetu.getId(), TxStatus.COMPLETED);
+        if (a.size() >= 2) {
+            Dispute open = new Dispute();
+            open.setPayment(a.get(1));
+            open.setTrader(ayishetu);
+            open.setCollector(ayishetu.getCollector());
+            open.setReason(Dispute.Reason.WRONG_AMOUNT);
+            open.setStatus(Dispute.Status.OPEN);
+            open.setCreatedAt(now.minus(Duration.ofHours(20)));
+            disputes.save(open);
+        }
+        List<Contribution> m = contributions.findTop5ByTraderIdAndStatusOrderByRecordedAtDesc(memunatu.getId(), TxStatus.COMPLETED);
+        if (m.size() >= 4) {
+            Dispute done = new Dispute();
+            done.setPayment(m.get(3));
+            done.setTrader(memunatu);
+            done.setCollector(memunatu.getCollector());
+            done.setReason(Dispute.Reason.NOT_PAID);
+            done.setStatus(Dispute.Status.RESOLVED);
+            done.setCreatedAt(now.minus(Duration.ofDays(4)));
+            done.setResolvedAt(now.minus(Duration.ofDays(3)));
+            done.setResolutionNote("Checked with Memunatu at her stall: she had paid, the entry is correct.");
+            disputes.save(done);
+        }
+
+        ShareGrant g = new ShareGrant();
+        g.setTrader(ayishetu);
+        g.setCode(DEMO_DISPUTE_SHARE_CODE);
+        g.setCreatedAt(now);
+        g.setExpiresAt(now.plus(Duration.ofDays(30)));
+        grants.save(g);
     }
 
     private Collector collector(String name, String phone, String market, FeePolicy policy, BigDecimal pct) {

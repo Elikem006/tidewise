@@ -53,9 +53,28 @@ public final class Views {
                                int consistencyPct, int currentStreak, int longestStreak, int tenureMonths,
                                BigDecimal savedInWindow, BigDecimal avgMonthlySaved, int cyclesCompleted) {}
 
+    /**
+     * openDisputes / totalDisputes: the trader's problem reports. Payments with an OPEN report are left out
+     * of the score until the collector resolves them.
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ScoreResult(Integer score, String band, String bandLabel, boolean enoughHistory,
-                              String summary, String tip, List<ScoreFactor> factors, ScoreMetrics metrics) {}
+                              String summary, String tip, List<ScoreFactor> factors, ScoreMetrics metrics,
+                              int openDisputes, int totalDisputes) {
+
+        public ScoreResult withDisputes(long open, long total) {
+            return new ScoreResult(score, band, bandLabel, enoughHistory, summary, tip, factors, metrics,
+                    (int) open, (int) total);
+        }
+    }
+
+    // ── Disputes ─────────────────────────────────────────────────────────
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record DisputeView(Long id, Long contributionId, String receiptCode, BigDecimal amount, String method,
+                              LocalDate paymentDate, Long traderId, String traderName, String reason,
+                              String reasonLabel, String status, Instant createdAt, Instant resolvedAt,
+                              String resolutionNote) {}
 
     // ── Statement (what a lender sees) ───────────────────────────────────
 

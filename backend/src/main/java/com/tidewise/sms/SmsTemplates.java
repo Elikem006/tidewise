@@ -71,6 +71,14 @@ public class SmsTemplates {
                 + " no longer valid. No lender can see your record now.";
     }
 
+    /** To the collector, when one of her traders reports a problem with a payment. */
+    public String disputeOpened(String traderFirstName, String receiptCode, BigDecimal amount, LocalDate paidOn,
+                                String reasonLabel, Long disputeId) {
+        return "TideWise: " + traderFirstName + " reported a problem with receipt " + receiptCode + " ("
+                + Money.ghsShort(amount) + ", " + DAY.format(paidOn) + "): " + reasonLabel + ". Ref " + disputeId
+                + ". Open the app to resolve it.";
+    }
+
     public String pinSet() {
         return "TideWise: Your PIN is set. Never tell anyone your PIN, not even your collector.";
     }

@@ -3,6 +3,7 @@ import { clearSession, getToken } from './session';
 import type {
   AuthResponse,
   DaySummary,
+  DisputeView,
   Method,
   PayoutView,
   RecordResult,
@@ -92,4 +93,8 @@ export const api = {
 
   payout: (traderId: number, method: Method) =>
     call(() => http.post<PayoutView>(`/traders/${traderId}/payout`, { method })),
+
+  disputes: (traderId: number) => call(() => http.get<DisputeView[]>('/disputes', { params: { traderId } })),
+  resolveDispute: (id: number, note: string) =>
+    call(() => http.post<DisputeView>(`/disputes/${id}/resolve`, { note })),
 };
