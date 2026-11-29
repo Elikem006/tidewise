@@ -92,6 +92,7 @@ All under `/api`, with `Authorization: Bearer <token>` except where noted.
 | GET | `/traders/{id}/statement` | what a lender would see |
 | POST | `/contributions` | `{traderId, amount?, method: CASH\|MOMO, confirmExtra?}`; 409 `ALREADY_PAID_TODAY` guards double entry |
 | GET | `/contributions/{id}` | poll a MoMo payment until COMPLETED/FAILED |
+| GET | `/contributions/{id}/receipt` | the full receipt (cycle totals and SMS text), e.g. once MoMo completes |
 | GET | `/contributions?date=`, `/day-summary?date=` | the day's list and cash reconciliation |
 | POST | `/ussd` | public; Africa's Talking USSD callback (form fields) |
 | POST | `/lender/statement` | public; `{code, lenderName}`, rate-limited |
@@ -102,7 +103,7 @@ All under `/api`, with `Authorization: Bearer <token>` except where noted.
 
 ```
 backend/   Spring Boot 3.5 service (Java 21): API, USSD, SMS, MoMo, score, web pages in src/main/resources/static
-mobile/    Collector app (Expo / React Native), next
+mobile/    Collector app (Expo SDK 54, Expo Go): see mobile/README.md
 ```
 
 Built on lessons and code from **Tally** (our earlier student expense app): the MTN MoMo client, JWT auth, the

@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "TideWise Collector",
+    "slug": "tidewise-collector",
+    "version": "1.0.0",
+    "scheme": "tidewise",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#1E2A5E"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.tidewise.collector"
+    },
+    "android": {
+      "package": "com.tidewise.collector",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#1E2A5E"
+      },
+      "edgeToEdgeEnabled": true,
+      "softwareKeyboardLayoutMode": "resize"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}
