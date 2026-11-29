@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TideWise for lenders — verified susu record</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/tidewise.css">
+<style>
+  /* ── Lender page ─────────────────────────────────────────── */
+  .masthead { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.25rem 0; }
+  .masthead nav a { color: var(--indigo); font-weight: 500; }
+
+  .lookup { background: var(--indigo); color: #fff; border-radius: 18px; padding: clamp(1.5rem, 4vw, 2.75rem); margin-top: .5rem; }
+  .lookup h1 { font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.02; font-variation-settings: "wdth" 80; font-weight: 700; margin: 0 0 .6rem; max-width: 16ch; }
+  .lookup p { color: #C9CFE6; max-width: 54ch; margin: 0 0 1.5rem; }
+  .lookup form { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr) auto; gap: .75rem; align-items: end; }
+  .lookup label { display: grid; gap: .35rem; font-size: .9rem; color: #C9CFE6; }
+  .lookup input { font: inherit; font-size: 1.15rem; padding: .8rem .9rem; border-radius: 10px; border: 2px solid transparent; background: #fff; color: var(--ink); width: 100%; }
+  .lookup input#code { font-size: 1.6rem; letter-spacing: .3em; font-weight: 600; font-variant-numeric: tabular-nums; padding: .6rem .9rem; }
+  .lookup input:focus-visible { outline: 3px solid var(--millet); outline-offset: 2px; }
+  .lookup .hint { font-size: .85rem; color: #AEB6D6; margin: .9rem 0 0; }
+  .lookup .hint button { background: none; border: 0; color: var(--millet); font: inherit; text-decoration: underline; cursor: pointer; padding: 0; }
+  .error { background: #FCEBEA; color: var(--kola); border-radius: 10px; padding: .8rem 1rem; margin-top: 1rem; font-weight: 500; }
+
+  .record { margin: 2.5rem 0 4rem; }
+  .who { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2rem; align-items: end; border-bottom: 2px solid var(--ink); padding-bottom: 1.25rem; }
+  .who h2 { font-size: clamp(2.2rem, 6vw, 4rem); line-height: .95; margin: 0; font-weight: 700; font-variation-settings: "wdth" 78; letter-spacing: -.01em; }
+  .who dl { display: flex; flex-wrap: wrap; gap: .4rem 1.75rem; margin: .9rem 0 0; }
+  .who dt { font-size: .8rem; color: var(--muted); }
+  .who dd { margin: 0; font-weight: 500; }
+
+  .score { text-align: right; }
+  .score .num { font-size: clamp(4.5rem, 12vw, 7.5rem); line-height: .8; font-weight: 800; font-variation-settings: "wdth" 75; color: var(--indigo); font-variant-numeric: tabular-nums; }
+  .score .num small { font-size: .3em; font-weight: 500; color: var(--muted); font-variation-settings: "wdth" 100; }
+  .score .band { display: inline-block; margin-top: .5rem; padding: .3rem .75rem; border-radius: 999px; font-weight: 600; background: var(--mist); color: var(--indigo); }
+  .band-A { background: #DDEFE3 !important; color: var(--baobab) !important; }
+  .band-B { background: #E3E8F7 !important; color: var(--indigo) !important; }
+  .band-C { background: #FBEFD3 !important; color: #7A5205 !important; }
+  .band-D { background: #FCEBEA !important; color: var(--kola) !important; }
+
+  /* The susu card: the paper card every trader knows, rebuilt from verified records. */
+  .card-wrap { margin-top: 2rem; display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: 2.5rem; align-items: start; }
+  .susu-card { border: 2px solid var(--indigo); border-radius: 14px; padding: 1.1rem 1.1rem 1rem; background:
+      repeating-linear-gradient(90deg, transparent 0 5px, rgba(30,42,94,.035) 5px 6px), #fff; }
+  .susu-card header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: .8rem; }
+  .susu-card h3 { margin: 0; font-size: 1.15rem; font-weight: 650; color: var(--indigo); }
+  .susu-card header p { margin: 0; font-size: .85rem; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: 2.2rem repeat(var(--weeks), minmax(0, 1fr)); gap: 3px; }
+  .grid .dow { font-size: .7rem; color: var(--muted); align-self: center; }
+  .grid .mon { font-size: .7rem; color: var(--muted); height: 1rem; white-space: nowrap; overflow: visible; }
+  .cell { aspect-ratio: 1; border-radius: 3px; border: 1.5px solid #C7CCDD; background: #fff; }
+  .cell.saved { background: var(--indigo); border-color: var(--indigo); }
+  .cell.double { background: var(--indigo); border-color: var(--millet); box-shadow: inset 0 0 0 2px var(--millet); }
+  .cell.off { border-color: transparent; background: transparent; }
+  .cell.sunday { border-style: dotted; border-color: #DADDE8; }
+  .legend { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; margin-top: .9rem; font-size: .82rem; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: .4rem; }
+  .legend i { width: .8rem; height: .8rem; border-radius: 2px; display: inline-block; border: 1.5px solid #C7CCDD; }
+  .legend i.saved { background: var(--indigo); border-color: var(--indigo); }
+  .legend i.double { background: var(--indigo); border-color: var(--millet); box-shadow: inset 0 0 0 2px var(--millet); }
+
+  .factors h3, .section h3 { font-size: 1.15rem; margin: 0 0 .9rem; font-weight: 650; }
+  .factor { margin-bottom: 1rem; }
+  .factor .top { display: flex; justify-content: space-between; font-weight: 600; }
+  .factor .top span:last-child { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 500; }
+  .bar { height: 8px; background: var(--mist); border-radius: 99px; margin: .35rem 0 .3rem; overflow: hidden; }
+  .bar b { display: block; height: 100%; background: var(--indigo); border-radius: 99px; }
+  .factor p { margin: 0; font-size: .88rem; color: var(--muted); }
+  .tip { background: #FBEFD3; border-radius: 10px; padding: .8rem 1rem; font-size: .92rem; color: #5C3E04; }
+
+  .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; margin: 2.25rem 0 0; }
+  .fact { border-top: 2px solid var(--mist); padding-top: .7rem; }
+  .fact b { display: block; font-size: 1.7rem; font-variation-settings: "wdth" 85; font-variant-numeric: tabular-nums; }
+  .fact span { font-size: .85rem; color: var(--muted); }
+
+  .tables { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 2.5rem; margin-top: 2.5rem; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .93rem; }
+  th { text-align: left; font-weight: 600; color: var(--muted); font-size: .82rem; border-bottom: 1.5px solid var(--ink); padding: .45rem .5rem .45rem 0; }
+  td { border-bottom: 1px solid var(--mist); padding: .5rem .5rem .5rem 0; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  .section { overflow-x: auto; }
+  .section table { min-width: 30rem; }
+  .status-OPEN { color: var(--indigo); font-weight: 600; }
+  .status-DUE { color: #7A5205; font-weight: 600; }
+
+  .verify { margin-top: 2.5rem; padding: 1.1rem 1.25rem; border: 1.5px dashed #B9BFD6; border-radius: 12px; font-size: .88rem; color: var(--muted); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: center; }
+  .verify p { margin: .2rem 0; }
+  .verify strong { color: var(--ink); }
+
+  @media (max-width: 860px) {
+    .lookup form { grid-template-columns: 1fr; }
+    .who, .card-wrap, .tables { grid-template-columns: 1fr; }
+    .score { text-align: left; }
+    .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .verify { grid-template-columns: 1fr; }
+  }
+  @media print {
+    .masthead nav, .lookup, .verify button { display: none !important; }
+    body { background: #fff; }
+    .record { margin-top: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="masthead">
+    <a href="/" class="brand" aria-label="TideWise home"><span class="mark" aria-hidden="true"></span>TideWise <span class="brand-sub">for lenders</span></a>
+    <nav><a href="/demo.html">Demo console</a></nav>
+  </header>
+
+  <section class="lookup" aria-labelledby="lookup-title">
+    <h1 id="lookup-title">See a trader’s verified susu record</h1>
+    <p>Ask the trader for her 6-digit share code. She creates it herself on her phone, can stop it at any time, and gets an SMS each time you open her record.</p>
+    <form id="form" autocomplete="off">
+      <label>Share code
+        <input id="code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" required placeholder="000000" aria-describedby="code-hint">
+      </label>
+      <label>Your institution
+        <input id="lender" required placeholder="e.g. Bonzali Rural Bank" value="">
+      </label>
+      <button class="btn btn-gold" type="submit" id="go">Open record</button>
+    </form>
+    <p class="hint" id="code-hint">Demo with sample data: share code <button type="button" id="demo-code">482913</button></p>
+    <div id="error" class="error" role="alert" hidden></div>
+  </section>
+
+  <main id="record" class="record" hidden aria-live="polite"></main>
+</div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ghs = v => 'GHS ' + Number(v).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const d = iso => new Date(iso + (iso.length === 10 ? 'T12:00:00' : '')).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const dShort = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+try { const saved = localStorage.getItem('tw-lender'); if (saved) $('#lender').value = saved; } catch (e) {}
+
+$('#demo-code').addEventListener('click', () => {
+  $('#code').value = '482913';
+  if (!$('#lender').value) $('#lender').value = 'Bonzali Rural Bank';
+  $('#code').focus();
+});
+
+$('#form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('#error'); err.hidden = true;
+  const btn = $('#go'); btn.disabled = true; btn.textContent = 'Opening…';
+  try { localStorage.setItem('tw-lender', $('#lender').value.trim()); } catch (e) {}
+  try {
+    const res = await fetch('/api/lender/statement', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: $('#code').value, lenderName: $('#lender').value })
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || 'Could not open this record.');
+    render(body);
+  } catch (ex) {
+    err.textContent = ex.message === 'Failed to fetch' ? 'Could not reach TideWise. Check the internet connection and try again.' : ex.message;
+    err.hidden = false;
+    $('#record').hidden = true;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Open record';
+  }
+});
+
+function susuCard(s) {
+  const weeks = s.weeks.map(w => w.weekStart);
+  if (!weeks.length) return '';
+  const byDay = new Map(s.days.map(x => [x.date, Number(x.total)]));
+  const daily = Number(s.dailyAmount);
+  const joined = s.memberSince;
+  const today = s.score.metrics.windowEnd;
+  const iso = dt => dt.toISOString().slice(0, 10);
+  const addDays = (isoStr, n) => { const x = new Date(isoStr + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return iso(x); };
+
+  let html = `<div class="grid" style="--weeks:${weeks.length}" role="img" aria-label="${esc(s.score.metrics.daysSaved)} of ${esc(s.score.metrics.marketDays)} market days saved in the last six months">`;
+  // Month labels along the top
+  html += '<span></span>';
+  let lastMonth = '';
+  for (const w of weeks) {
+    const m = new Date(w + 'T12:00:00').toLocaleDateString('en-GB', { month: 'short' });
+    html += `<span class="mon">${m !== lastMonth ? m : ''}</span>`;
+    lastMonth = m;
+  }
+  const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  for (let r = 0; r < 7; r++) {
+    html += `<span class="dow">${r % 2 === 0 || r === 6 ? names[r] : ''}</span>`;
+    for (const w of weeks) {
+      const day = addDays(w, r);
+      const amt = byDay.get(day);
+      let cls = 'cell', title = dShort(day);
+      if (day < joined || day > today) { cls += ' off'; title = ''; }
+      else if (amt) { cls += amt >= daily * 2 ? ' double' : ' saved'; title += ': ' + ghs(amt); }
+      else if (r === 6) { cls += ' sunday'; title += ': Sunday'; }
+      else { title += ': missed'; }
+      html += `<span class="${cls}"${title ? ` title="${esc(title)}"` : ''}></span>`;
+    }
+  }
+  return html + '</div>';
+}
+
+function render({ statement: s, accessExpiresAt, timesViewed }) {
+  const sc = s.score, m = sc.metrics;
+  const scoreBlock = sc.enoughHistory
+    ? `<div class="num">${sc.score}<small>/100</small></div><span class="band band-${sc.band}">${esc(sc.bandLabel)}</span>`
+    : `<div class="num" style="font-size:3rem">New</div><span class="band">Not enough history yet</span>`;
+
+  $('#record').innerHTML = `
+    <section class="who" aria-label="Trader">
+      <div>
+        <h2>${esc(s.traderName)}</h2>
+        <dl>
+          <div><dt>Sells</dt><dd>${esc(s.goods || '—')}</dd></div>
+          <div><dt>Market</dt><dd>${esc(s.market || '—')}</dd></div>
+          <div><dt>Susu collector</dt><dd>${esc(s.collectorName)}</dd></div>
+          <div><dt>Saving since</dt><dd>${d(s.memberSince)}</dd></div>
+          <div><dt>Phone</dt><dd>${esc(s.phone)}</dd></div>
+        </dl>
+      </div>
+      <div class="score" aria-label="TideWise score">${scoreBlock}</div>
+    </section>
+
+    <div class="card-wrap">
+      <section class="susu-card" aria-labelledby="card-title">
+        <header>
+          <h3 id="card-title">Susu card, last 6 months</h3>
+          <p>Every box is a payment confirmed to her by SMS</p>
+        </header>
+        ${susuCard(s)}
+        <div class="legend">
+          <span><i class="saved"></i>Saved</span>
+          <span><i class="double"></i>Paid two days or more</span>
+          <span><i></i>Missed market day</span>
+        </div>
+      </section>
+
+      <section class="factors" aria-labelledby="factors-title">
+        <h3 id="factors-title">How the score is made</h3>
+        ${sc.factors.map(f => `
+          <div class="factor">
+            <div class="top"><span>${esc(f.label)}</span><span>${f.points} of ${f.maxPoints}</span></div>
+            <div class="bar" aria-hidden="true"><b style="width:${(f.points / f.maxPoints * 100).toFixed(0)}%"></b></div>
+            <p>${esc(f.detail)}</p>
+          </div>`).join('')}
+        <p class="tip">${esc(sc.tip)}</p>
+      </section>
+    </div>
+
+    <section class="facts" aria-label="Key figures">
+      <div class="fact"><b>${m.consistencyPct}%</b><span>of market days saved</span></div>
+      <div class="fact"><b>${ghs(m.avgMonthlySaved)}</b><span>saved per month on average</span></div>
+      <div class="fact"><b>${m.longestStreak} days</b><span>longest unbroken run</span></div>
+      <div class="fact"><b>${ghs(s.totalSavedAllTime)}</b><span>saved in total with TideWise</span></div>
+    </section>
+
+    <div class="tables">
+      <section class="section" aria-labelledby="months-title">
+        <h3 id="months-title">Month by month</h3>
+        <table>
+          <thead><tr><th>Month</th><th class="n">Days saved</th><th class="n">Saved</th></tr></thead>
+          <tbody>${s.months.filter(r => r.marketDays > 0 || r.daysSaved > 0).reverse().map(r => `
+            <tr><td>${esc(r.label)}</td><td class="n">${r.daysSaved} of ${r.marketDays}</td><td class="n">${ghs(r.total)}</td></tr>`).join('')}
+          </tbody>
+        </table>
+      </section>
+      <section class="section" aria-labelledby="cycles-title">
+        <h3 id="cycles-title">Susu cycles</h3>
+        <table>
+          <thead><tr><th>Cycle</th><th>Status</th><th class="n">Saved</th><th class="n">Fee</th><th class="n">Paid back</th></tr></thead>
+          <tbody>${s.cycles.slice().reverse().map(c => `
+            <tr>
+              <td>${dShort(c.startDate)} to ${dShort(c.endDate)}</td>
+              <td class="status-${c.status}">${c.status === 'PAID_OUT' ? 'Paid out' + (c.payoutMethod ? (c.payoutMethod === 'MOMO' ? ' by MoMo' : ' in cash') : '') : c.status === 'DUE' ? 'Payout due' : 'Saving now'}</td>
+              <td class="n">${ghs(c.totalSaved)}</td><td class="n">${ghs(c.fee)}</td><td class="n">${ghs(c.payoutAmount)}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </section>
+    </div>
+
+    <section class="verify" aria-label="Verification">
+      <div>
+        <p><strong>Statement ${esc(s.statementRef)}</strong>, generated ${new Date(s.generatedAt).toLocaleString('en-GB')}.</p>
+        <p>Shared with consent. Access ends ${new Date(accessExpiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} or earlier if she stops sharing. Opened ${timesViewed} time${timesViewed === 1 ? '' : 's'}.</p>
+        <p>${esc(s.disclaimer)}</p>
+      </div>
+      <button class="btn btn-line" type="button" onclick="window.print()">Print or save as PDF</button>
+    </section>`;
+  $('#record').hidden = false;
+  $('#record').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+}
+</script>
+</body>
+</html>

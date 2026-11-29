@@ -1,0 +1,19 @@
+# Build output
+target/
+backend/data/
+*.log
+
+# Secrets — never commit real keys
+.env
+*.env
+!.env.example
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Mobile (coming next)
+node_modules/
+.expo/

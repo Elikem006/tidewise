@@ -1,0 +1,45 @@
+/* TideWise — shared tokens.
+   Palette from northern Ghana's smock (fugu) cloth and the market:
+   indigo dye, millet gold, baobab green, kola red, on plain white cotton. */
+:root {
+  --indigo: #1E2A5E;
+  --ink: #161C36;
+  --muted: #5A6180;
+  --mist: #E6E9F2;
+  --millet: #E2A31F;
+  --baobab: #2E7A4B;
+  --kola: #B3261E;
+  --paper: #FFFFFF;
+  --font: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; font-family: var(--font); font-size: 17px; line-height: 1.5; color: var(--ink); background: var(--paper);
+       font-variation-settings: "wdth" 100; font-optical-sizing: auto; }
+h1, h2, h3 { line-height: 1.1; }
+a { color: inherit; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 clamp(1rem, 3vw, 2rem); }
+:focus-visible { outline: 3px solid var(--millet); outline-offset: 2px; border-radius: 4px; }
+
+.brand { display: inline-flex; align-items: center; gap: .6rem; font-weight: 700; font-size: 1.3rem; text-decoration: none; color: var(--indigo);
+         font-variation-settings: "wdth" 85; }
+.brand-sub { font-weight: 400; color: var(--muted); font-variation-settings: "wdth" 100; font-size: 1rem; }
+/* The mark: a swatch of smock stripes. */
+.mark { width: 1.6rem; height: 1.6rem; border-radius: 6px; display: inline-block;
+        background: repeating-linear-gradient(90deg, var(--indigo) 0 3px, #fff 3px 5px, var(--indigo) 5px 8px, var(--millet) 8px 9px); }
+
+.btn { font: inherit; font-weight: 600; font-size: 1.05rem; border-radius: 10px; padding: .85rem 1.3rem; border: 2px solid transparent;
+       cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: .5rem; }
+.btn:disabled { opacity: .6; cursor: progress; }
+.btn-gold { background: var(--millet); color: var(--ink); }
+.btn-gold:hover { background: #F0B53A; }
+.btn-indigo { background: var(--indigo); color: #fff; }
+.btn-indigo:hover { background: #2A3A7C; }
+.btn-line { background: #fff; color: var(--indigo); border-color: var(--indigo); }
+.btn-line:hover { background: var(--mist); }
+
+.sample-flag { font-size: .85rem; color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

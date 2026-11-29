@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TideWise demo console — trader’s phone</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/tidewise.css">
+<style>
+  .bar-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.1rem 0; flex-wrap: wrap; }
+  .bar-top nav { display: flex; gap: 1.25rem; }
+  .bar-top nav a { color: var(--indigo); font-weight: 500; }
+
+  .who-pick { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .25rem 0 1.5rem; }
+  .who-pick > span { color: var(--muted); margin-right: .25rem; }
+  .chip { font: inherit; font-size: .95rem; border: 1.5px solid #C7CCDD; background: #fff; border-radius: 999px; padding: .4rem .9rem; cursor: pointer; color: var(--ink); }
+  .chip[aria-pressed="true"] { background: var(--indigo); color: #fff; border-color: var(--indigo); }
+  .chip small { opacity: .75; margin-left: .3rem; }
+  .other { display: inline-flex; gap: .4rem; }
+  .other input { font: inherit; font-size: .95rem; border: 1.5px solid #C7CCDD; border-radius: 999px; padding: .4rem .9rem; width: 9.5rem; }
+
+  .stage { display: grid; grid-template-columns: 330px minmax(0, 1fr) minmax(0, .9fr); gap: 2rem; align-items: start; }
+
+  /* ── The basic phone ───────────────────────────────── */
+  .phone { background: #2A2E38; border-radius: 42px 42px 56px 56px; padding: 26px 22px 30px; box-shadow: inset 0 -6px 0 #1E2129, inset 0 2px 0 #3A3F4C; }
+  .speaker { width: 64px; height: 6px; border-radius: 6px; background: #15171D; margin: 0 auto 16px; }
+  .lcd { background: #B7C4A1; border-radius: 8px; padding: 10px 12px; height: 236px; color: #1F2A17; font-family: ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+         font-size: 14.5px; line-height: 1.32; box-shadow: inset 0 2px 6px rgba(0,0,0,.35); display: flex; flex-direction: column; overflow: hidden; }
+  .lcd .status { display: flex; justify-content: space-between; font-size: 12px; border-bottom: 1px solid rgba(31,42,23,.35); padding-bottom: 3px; margin-bottom: 6px; }
+  .lcd .body { flex: 1; white-space: pre-wrap; overflow-y: auto; word-break: break-word; }
+  .lcd .entry { border-top: 1px solid rgba(31,42,23,.35); padding-top: 4px; min-height: 1.6em; }
+  .lcd .entry::after { content: "▌"; animation: blink 1s steps(1) infinite; }
+  .lcd .soft { display: flex; justify-content: space-between; font-size: 12px; margin-top: 4px; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .brandline { text-align: center; color: #8A90A0; font-size: .8rem; margin: 10px 0 12px; letter-spacing: .02em; }
+  .nav-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .key { font: inherit; background: #3B404D; color: #F2F3F6; border: 0; border-radius: 14px; height: 50px; font-size: 1.3rem; font-weight: 600; cursor: pointer;
+         box-shadow: 0 3px 0 #1C1F26; display: grid; place-items: center; line-height: 1; }
+  .key small { display: block; font-size: .62rem; font-weight: 400; color: #A6ACBB; margin-top: 2px; }
+  .key:active { transform: translateY(2px); box-shadow: 0 1px 0 #1C1F26; }
+  .key.call { background: var(--baobab); }
+  .key.end { background: var(--kola); }
+  .key.clr { background: #4A5060; font-size: .95rem; }
+  .dial-hint { margin: 1rem 0 0; font-size: .9rem; color: var(--muted); }
+  .dial-hint button { font: inherit; background: none; border: 0; color: var(--indigo); text-decoration: underline; cursor: pointer; padding: 0; }
+
+  /* ── Inbox ─────────────────────────────────────────── */
+  .panel h2 { font-size: 1.3rem; margin: 0 0 .25rem; font-weight: 650; }
+  .panel > p { margin: 0 0 1rem; color: var(--muted); font-size: .95rem; }
+  .inbox { display: grid; gap: .7rem; max-height: 560px; overflow-y: auto; padding-right: .25rem; }
+  .sms { background: var(--mist); border-radius: 4px 16px 16px 16px; padding: .75rem .95rem; }
+  .sms .meta { display: flex; justify-content: space-between; font-size: .78rem; color: var(--muted); margin-bottom: .25rem; }
+  .sms p { margin: 0; font-size: .97rem; }
+  .sms.new { animation: arrive 1.6s ease-out; }
+  @keyframes arrive { 0% { background: var(--millet); transform: translateY(-6px); } 100% { background: var(--mist); transform: none; } }
+  .empty { color: var(--muted); border: 1.5px dashed #C7CCDD; border-radius: 12px; padding: 1.25rem; }
+
+  /* ── Collector backup panel ────────────────────────── */
+  .collector { border: 2px solid var(--indigo); border-radius: 16px; padding: 1.25rem; }
+  .collector h2 { font-size: 1.2rem; margin: 0 0 .2rem; }
+  .collector > p { color: var(--muted); margin: 0 0 1rem; font-size: .92rem; }
+  .cycle { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin-bottom: 1rem; }
+  .cycle div { border-top: 2px solid var(--mist); padding-top: .4rem; }
+  .cycle b { display: block; font-size: 1.45rem; font-variation-settings: "wdth" 85; font-variant-numeric: tabular-nums; }
+  .cycle span { font-size: .82rem; color: var(--muted); }
+  .amount { display: flex; align-items: center; gap: .5rem; margin-bottom: .75rem; }
+  .amount label { color: var(--muted); font-size: .92rem; }
+  .amount input { font: inherit; font-size: 1.2rem; width: 6.5rem; padding: .45rem .6rem; border: 1.5px solid #C7CCDD; border-radius: 8px; font-variant-numeric: tabular-nums; }
+  .collector .btns { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+  .collector .btns .btn { padding: .75rem .6rem; font-size: 1rem; }
+  .collector .wide { grid-column: 1 / -1; }
+  .notice { margin-top: .9rem; padding: .7rem .9rem; border-radius: 10px; font-size: .93rem; background: var(--mist); }
+  .notice.ok { background: #DDEFE3; color: #1D5233; }
+  .notice.warn { background: #FBEFD3; color: #5C3E04; }
+  .notice.bad { background: #FCEBEA; color: var(--kola); }
+  .notice button { margin-top: .5rem; }
+
+  @media (max-width: 1100px) { .stage { grid-template-columns: 330px minmax(0, 1fr); } .collector { grid-column: 1 / -1; } }
+  @media (max-width: 720px) { .stage { grid-template-columns: 1fr; } .phone { max-width: 340px; margin: 0 auto; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="bar-top">
+    <a class="brand" href="/"><span class="mark" aria-hidden="true"></span>TideWise <span class="brand-sub">demo console</span></a>
+    <nav><a href="/lender.html">Lender view</a><span class="sample-flag">Prototype with sample data</span></nav>
+  </header>
+
+  <div class="who-pick" role="group" aria-label="Whose phone">
+    <span>Phone of</span>
+    <button class="chip" data-phone="0241000101" data-name="Fatima Abdulai">Fatima <small>steady, PIN 1234</small></button>
+    <button class="chip" data-phone="0241000103" data-name="Rahinatu Issah">Rahinatu <small>irregular</small></button>
+    <button class="chip" data-phone="0241000105" data-name="Sanatu Yakubu">Sanatu <small>new</small></button>
+    <button class="chip" data-phone="0241001000" data-name="Rukaya Iddi">Rukaya <small>MoMo declines</small></button>
+    <button class="chip" data-phone="0241000106" data-name="Hawa Seidu">Hawa <small>payout due</small></button>
+    <form class="other" id="other"><input id="other-phone" placeholder="Other number" inputmode="tel" aria-label="Other phone number"><button class="chip" type="submit">Use</button></form>
+  </div>
+
+  <div class="stage">
+    <!-- Basic phone -->
+    <div>
+      <div class="phone" aria-label="Basic phone simulator">
+        <div class="speaker"></div>
+        <div class="lcd" aria-live="polite">
+          <div class="status"><span id="net">MTN GH</span><span id="clock">09:00</span></div>
+          <div class="body" id="screen"></div>
+          <div class="entry" id="entry"></div>
+          <div class="soft"><span id="soft-left">Clear</span><span id="soft-right">Call</span></div>
+        </div>
+        <div class="brandline">tidewise test phone</div>
+        <div class="nav-row">
+          <button class="key call" data-k="CALL" aria-label="Call or send">✆</button>
+          <button class="key clr" data-k="DEL" aria-label="Delete">⌫</button>
+          <button class="key end" data-k="END" aria-label="End">✕</button>
+        </div>
+        <div class="keys">
+          <button class="key" data-k="1">1<small>&nbsp;</small></button>
+          <button class="key" data-k="2">2<small>abc</small></button>
+          <button class="key" data-k="3">3<small>def</small></button>
+          <button class="key" data-k="4">4<small>ghi</small></button>
+          <button class="key" data-k="5">5<small>jkl</small></button>
+          <button class="key" data-k="6">6<small>mno</small></button>
+          <button class="key" data-k="7">7<small>pqrs</small></button>
+          <button class="key" data-k="8">8<small>tuv</small></button>
+          <button class="key" data-k="9">9<small>wxyz</small></button>
+          <button class="key" data-k="*">*</button>
+          <button class="key" data-k="0">0<small>+</small></button>
+          <button class="key" data-k="#">#</button>
+        </div>
+      </div>
+      <p class="dial-hint">Dial <button type="button" id="quick-dial">*384*7788#</button> and press the green key. Your keyboard works too: Enter sends, Esc ends.</p>
+    </div>
+
+    <!-- SMS inbox -->
+    <section class="panel" aria-labelledby="inbox-title">
+      <h2 id="inbox-title">Messages on this phone</h2>
+      <p id="inbox-sub">SMS receipts arrive here a moment after the collector records a payment.</p>
+      <div class="inbox" id="inbox" aria-live="polite"></div>
+    </section>
+
+    <!-- Collector backup -->
+    <section class="collector" aria-labelledby="col-title">
+      <h2 id="col-title">Collector: Hajia Amina</h2>
+      <p>Records a payment for <strong id="col-trader">this trader</strong>, the same way the collector app does.</p>
+      <div class="cycle" id="cycle"></div>
+      <div class="amount"><label for="amt">Amount (GHS)</label><input id="amt" type="number" min="1" step="1" inputmode="decimal"></div>
+      <div class="btns">
+        <button class="btn btn-indigo" id="rec-cash">Record cash</button>
+        <button class="btn btn-line" id="rec-momo">Request MoMo</button>
+        <button class="btn btn-gold wide" id="payout" hidden>Pay out cycle in cash</button>
+      </div>
+      <div id="col-msg" role="status"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ghs = v => 'GHS ' + Number(v).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const USSD = '*384*7788#';
+
+let phone = '0241000101', traderName = 'Fatima Abdulai';
+let mode = 'idle', path = [], buffer = '';
+let seen = new Set(), firstLoad = true, token = null, traderId = null, pollTimer = null;
+
+// ── Phone ─────────────────────────────────────────────
+function tick() { $('#clock').textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); }
+tick(); setInterval(tick, 15000);
+
+function paint(screenText) {
+  if (screenText !== undefined) $('#screen').textContent = screenText;
+  $('#entry').textContent = buffer;
+  $('#soft-right').textContent = mode === 'session' ? 'Send' : mode === 'ended' ? 'OK' : 'Call';
+  $('#entry').style.display = mode === 'ended' ? 'none' : '';
+}
+function idle() { mode = 'idle'; path = []; buffer = ''; paint(traderName.split(' ')[0] + "'s phone\n\n" + 'Dial ' + USSD + '\nto open TideWise.'); }
+
+async function ussd(text) {
+  paint('Running USSD code…');
+  try {
+    const body = new URLSearchParams({ sessionId: 'demo-' + phone, serviceCode: USSD, phoneNumber: phone, text });
+    const res = await fetch('/api/ussd', { method: 'POST', body });
+    const out = await res.text();
+    if (!res.ok) throw new Error();
+    const isEnd = out.startsWith('END ');
+    mode = isEnd ? 'ended' : 'session';
+    buffer = '';
+    paint(out.replace(/^(CON|END) /, ''));
+    if (isEnd) setTimeout(refreshAll, 400);
+  } catch (e) {
+    mode = 'ended'; buffer = ''; paint('Connection problem\nor invalid MMI code.');
+  }
+}
+
+function press(k) {
+  if (k === 'END') return idle();
+  if (k === 'DEL') { buffer = buffer.slice(0, -1); return paint(); }
+  if (k === 'CALL') {
+    if (mode === 'ended') return idle();
+    if (mode === 'idle') {
+      if (buffer.replace(/\s/g, '') === USSD) { path = []; return ussd(''); }
+      if (!buffer) return;
+      mode = 'ended'; buffer = ''; return paint('Unknown code.\nDial ' + USSD);
+    }
+    if (mode === 'session') { if (!buffer) return; path.push(buffer); return ussd(path.join('*')); }
+  }
+  if (mode === 'ended') idle();
+  if (buffer.length < 40) buffer += k;
+  paint();
+}
+
+document.querySelectorAll('.key').forEach(b => b.addEventListener('click', () => press(b.dataset.k)));
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input')) return;
+  if (/^[0-9*#]$/.test(e.key)) { press(e.key); e.preventDefault(); }
+  else if (e.key === 'Enter') { press('CALL'); e.preventDefault(); }
+  else if (e.key === 'Escape') press('END');
+  else if (e.key === 'Backspace') { press('DEL'); e.preventDefault(); }
+});
+$('#quick-dial').addEventListener('click', () => { idle(); buffer = USSD; paint(); });
+
+// ── Inbox ─────────────────────────────────────────────
+async function loadInbox() {
+  try {
+    const res = await fetch('/api/demo/sms?phone=' + encodeURIComponent(phone));
+    if (!res.ok) throw new Error();
+    const list = await res.json();
+    const inbox = $('#inbox');
+    if (!list.length) { inbox.innerHTML = '<div class="empty">No messages yet. Record a payment and the receipt will appear here.</div>'; firstLoad = false; return; }
+    inbox.innerHTML = list.map(m => {
+      const fresh = !firstLoad && !seen.has(m.id);
+      return `<article class="sms${fresh ? ' new' : ''}"><div class="meta"><span>TideWise</span><span>${new Date(m.createdAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div><p>${esc(m.body)}</p></article>`;
+    }).join('');
+    list.forEach(m => seen.add(m.id));
+    firstLoad = false;
+  } catch (e) { /* keep the last view; the next poll will retry */ }
+}
+
+// ── Collector backup ──────────────────────────────────
+async function api(path, opts = {}) {
+  if (!token) {
+    const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: '0244000001', password: 'tidewise123' }) });
+    if (!r.ok) throw new Error('Demo collector login failed');
+    token = (await r.json()).token;
+  }
+  const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, ...(opts.headers || {}) } });
+  const body = await res.json().catch(() => ({}));
+  if (res.status === 401) { token = null; }
+  if (!res.ok) { const e = new Error(body.error || 'Something went wrong'); e.code = body.code; throw e; }
+  return body;
+}
+
+async function loadTrader() {
+  traderId = null;
+  $('#col-trader').textContent = traderName;
+  try {
+    const list = await api('/api/traders');
+    const t = list.find(x => x.phone === phone);
+    if (!t) { $('#cycle').innerHTML = '<p class="sample-flag">This trader is not with Hajia Amina.</p>'; toggleButtons(false); return; }
+    traderId = t.id;
+    toggleButtons(true);
+    if (!$('#amt').value || $('#amt').dataset.trader !== String(t.id)) { $('#amt').value = Number(t.dailyAmount); $('#amt').dataset.trader = t.id; }
+    const c = t.currentCycle;
+    $('#cycle').innerHTML = `
+      <div><b>${c ? ghs(c.totalSaved) : ghs(0)}</b><span>this cycle, ${c ? c.daysSaved : 0} days</span></div>
+      <div><b>${t.todayStatus === 'PAID' ? 'Paid' : t.todayStatus === 'PENDING' ? 'Waiting' : 'Not yet'}</b><span>today</span></div>`;
+    $('#payout').hidden = !(t.cyclesDue > 0);
+  } catch (e) { $('#cycle').innerHTML = `<p class="sample-flag">${esc(e.message)}</p>`; }
+}
+function toggleButtons(on) { ['#rec-cash', '#rec-momo'].forEach(s => $(s).disabled = !on); if (!on) $('#payout').hidden = true; }
+
+function notice(kind, html) { $('#col-msg').innerHTML = `<div class="notice ${kind}">${html}</div>`; }
+
+async function record(method, confirmExtra = false) {
+  if (!traderId) return;
+  notice('', method === 'MOMO' ? 'Sending MoMo request…' : 'Saving…');
+  try {
+    const r = await api('/api/contributions', { method: 'POST', body: JSON.stringify({ traderId, method, amount: Number($('#amt').value), confirmExtra }) });
+    const c = r.contribution;
+    if (c.status === 'PENDING') { notice('warn', esc(r.message)); waitForMomo(c.id); }
+    else if (c.status === 'FAILED') notice('bad', esc(r.message));
+    else notice('ok', `${esc(r.message)} Receipt <strong>${esc(c.receiptCode)}</strong>.`);
+    refreshAll();
+  } catch (e) {
+    if (e.code === 'ALREADY_PAID_TODAY') {
+      notice('warn', `${esc(e.message)}<br><button class="btn btn-line" id="again">Record another payment</button>`);
+      $('#again').onclick = () => record(method, true);
+    } else notice('bad', esc(e.message));
+  }
+}
+
+function waitForMomo(id, tries = 0) {
+  setTimeout(async () => {
+    try {
+      const c = await api('/api/contributions/' + id);
+      if (c.status === 'COMPLETED') { notice('ok', `MoMo approved. Receipt <strong>${esc(c.receiptCode)}</strong> sent by SMS.`); return refreshAll(); }
+      if (c.status === 'FAILED') { notice('bad', `MoMo did not go through: ${esc(c.failureReason)}. You can take cash instead.`); return refreshAll(); }
+      if (tries < 40) waitForMomo(id, tries + 1);
+    } catch (e) { if (tries < 40) waitForMomo(id, tries + 1); }
+  }, 2000);
+}
+
+async function payout() {
+  notice('', 'Paying out…');
+  try {
+    const p = await api(`/api/traders/${traderId}/payout`, { method: 'POST', body: JSON.stringify({ method: 'CASH' }) });
+    notice('ok', `Paid ${ghs(p.netAmount)} (saved ${ghs(p.grossAmount)}, fee ${ghs(p.fee)}). ${esc(p.message)}`);
+    refreshAll();
+  } catch (e) { notice('bad', esc(e.message)); }
+}
+
+$('#rec-cash').onclick = () => record('CASH');
+$('#rec-momo').onclick = () => record('MOMO');
+$('#payout').onclick = payout;
+
+// ── Switching phones ──────────────────────────────────
+function choose(p, name) {
+  phone = p; traderName = name || p;
+  document.querySelectorAll('.chip[data-phone]').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.phone === p)));
+  seen = new Set(); firstLoad = true; $('#col-msg').innerHTML = '';
+  idle(); refreshAll();
+}
+function refreshAll() { loadInbox(); loadTrader(); }
+document.querySelectorAll('.chip[data-phone]').forEach(c => c.addEventListener('click', () => choose(c.dataset.phone, c.dataset.name)));
+$('#other').addEventListener('submit', e => { e.preventDefault(); const v = $('#other-phone').value.trim(); if (v) choose(v, v); });
+
+choose(phone, traderName);
+setInterval(loadInbox, 2500);
+</script>
+</body>
+</html>

@@ -1,0 +1,235 @@
+package com.tidewise.service;
+
+import com.tidewise.common.Codes;
+import com.tidewise.common.Money;
+import com.tidewise.common.PhoneNumbers;
+import com.tidewise.common.RateLimiter;
+import com.tidewise.domain.*;
+import com.tidewise.repo.ContributionRepository;
+import com.tidewise.repo.TraderRepository;
+import com.tidewise.sms.SmsService;
+import com.tidewise.sms.SmsTemplates;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * The trader's side of TideWise, on any phone. Africa's Talking sends the whole input path
+ * so far in "text" (e.g. "4*1*1234*2"), and we answer "CON ..." (keep the session open)
+ * or "END ..." (close it). Screens stay under 182 characters, the USSD limit.
+ *
+ *   1 My savings      — this cycle's total, fee and payout date
+ *   2 Last payments   — last 5 payments with receipt codes
+ *   3 Check a receipt — confirms a receipt code is real (stops fake or missing entries)
+ *   4 Share with bank — PIN-protected: create a share code, stop sharing, see who viewed
+ *   5 My score        — TideWise score and one tip
+ */
+@Service
+public class UssdService {
+
+    private static final int MAX_LEN = 182;
+    private static final int PIN_MAX_FAILURES = 3;
+    private static final long PIN_LOCK_MS = Duration.ofMinutes(30).toMillis();
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM");
+    private static final DateTimeFormatter DAY_TIME = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.of("Africa/Accra"));
+
+    private final TraderRepository traders;
+    private final ContributionRepository contributions;
+    private final CycleService cycles;
+    private final ScoreService scores;
+    private final ShareService shares;
+    private final SmsService sms;
+    private final SmsTemplates templates;
+    private final PasswordEncoder encoder;
+    private final RateLimiter limiter;
+    private final Clock clock;
+
+    public UssdService(TraderRepository traders, ContributionRepository contributions, CycleService cycles,
+                       ScoreService scores, ShareService shares, SmsService sms, SmsTemplates templates,
+                       PasswordEncoder encoder, RateLimiter limiter, Clock clock) {
+        this.traders = traders;
+        this.contributions = contributions;
+        this.cycles = cycles;
+        this.scores = scores;
+        this.shares = shares;
+        this.sms = sms;
+        this.templates = templates;
+        this.encoder = encoder;
+        this.limiter = limiter;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public String handle(String phoneNumber, String text) {
+        String phone = PhoneNumbers.tryNormalize(phoneNumber);
+        Optional<Trader> found = phone == null ? Optional.empty() : traders.findByPhone(phone);
+        if (found.isEmpty() || !found.get().isActive()) {
+            return end("This number is not registered with TideWise. Ask your susu collector to register you.");
+        }
+        Trader t = found.get();
+        cycles.rollOver(t, LocalDate.now(clock));
+
+        String[] in = (text == null || text.isBlank()) ? new String[0] : text.trim().split("\\*", -1);
+        if (in.length == 0) return mainMenu(t);
+
+        return switch (in[0]) {
+            case "1" -> balance(t);
+            case "2" -> recent(t);
+            case "3" -> receipt(t, in);
+            case "4" -> sharing(t, in);
+            case "5" -> score(t);
+            default -> end("Invalid choice. Please dial again.");
+        };
+    }
+
+    private String mainMenu(Trader t) {
+        return con("TideWise Susu - " + Names.first(t.getName()) + "\n1. My savings\n2. Last payments\n3. Check a receipt\n4. Share with a bank\n5. My score");
+    }
+
+    // ── 1. Balance ──────────────────────────────────────────────────────
+
+    private String balance(Trader t) {
+        StringBuilder sb = new StringBuilder();
+        Optional<SavingsCycle> open = cycles.currentOpen(t.getId());
+        if (open.isPresent()) {
+            Views.CycleView v = cycles.view(open.get());
+            sb.append("This cycle (").append(DAY.format(v.startDate())).append("-").append(DAY.format(v.endDate())).append("):\n")
+              .append("Saved ").append(Money.ghsShort(v.totalSaved())).append(" in ").append(v.daysSaved()).append(" days\n")
+              .append("Fee ").append(Money.ghsShort(v.fee())).append("\n")
+              .append("You get ").append(Money.ghsShort(v.payoutAmount())).append(" on ").append(DAY.format(v.endDate()));
+        }
+        List<SavingsCycle> due = cycles.due(t.getId());
+        if (!due.isEmpty()) {
+            var total = due.stream().map(c -> c.getPayoutAmount()).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+            sb.append(sb.isEmpty() ? "" : "\n").append("Ready to collect: ").append(Money.ghsShort(total)).append(". Ask your collector.");
+        }
+        if (sb.isEmpty()) sb.append("No savings recorded yet.");
+        return end(sb.toString());
+    }
+
+    // ── 2. Recent payments ──────────────────────────────────────────────
+
+    private String recent(Trader t) {
+        List<Contribution> last = contributions.findTop5ByTraderIdAndStatusOrderByRecordedAtDesc(t.getId(), TxStatus.COMPLETED);
+        if (last.isEmpty()) return end("No payments recorded yet.");
+        StringBuilder sb = new StringBuilder("Last payments:");
+        for (Contribution c : last) {
+            sb.append("\n").append(DAY.format(c.getContributionDate())).append(" ")
+              .append(Money.ghsShort(c.getAmount())).append(" ").append(c.getReceiptCode());
+        }
+        return end(sb.toString());
+    }
+
+    // ── 3. Receipt check ────────────────────────────────────────────────
+
+    private String receipt(Trader t, String[] in) {
+        if (in.length == 1) return con("Enter the receipt code from your SMS\n(e.g. TW7K3P9):");
+        String code = Codes.cleanReceipt(in[1]);
+        Optional<Contribution> c = contributions.findByReceiptCode(code);
+        // Only her own receipts — a code never reveals someone else's payment.
+        if (c.isEmpty() || !c.get().getTrader().getId().equals(t.getId())) {
+            return end("Receipt " + code + " was NOT found on your account. If you paid, ask your collector for the SMS receipt, or report it to TideWise.");
+        }
+        Contribution x = c.get();
+        String status = switch (x.getStatus()) {
+            case COMPLETED -> "Valid";
+            case PENDING -> "Waiting for MoMo";
+            case FAILED -> "Failed - not counted";
+        };
+        return end(status + ": " + code + "\n" + Money.ghsShort(x.getAmount()) + " on " + DAY_TIME.format(x.getRecordedAt())
+                + "\n" + (x.getMethod() == PaymentMethod.MOMO ? "Paid by MoMo" : "Paid in cash")
+                + "\nCollector: " + Names.first(x.getCollector().getName()));
+    }
+
+    // ── 4. Sharing (PIN protected) ──────────────────────────────────────
+
+    private String sharing(Trader t, String[] in) {
+        if (t.getPinHash() == null) return createPin(t, in);
+        if (in.length == 1) return con("Share with a bank\n1. Create a share code\n2. Stop all sharing\n3. Who viewed my record");
+        String choice = in[1];
+        if (!List.of("1", "2", "3").contains(choice)) return end("Invalid choice. Please dial again.");
+        if (in.length == 2) return con("Enter your 4-digit PIN:");
+        String pinCheck = checkPin(t, in[2]);
+        if (pinCheck != null) return pinCheck;
+
+        switch (choice) {
+            case "1" -> {
+                if (in.length == 3) return con("Share for how long?\n1. 7 days\n2. 30 days");
+                int days = "1".equals(in[3]) ? 7 : "2".equals(in[3]) ? 30 : -1;
+                if (days < 0) return end("Invalid choice. Please dial again.");
+                ShareGrant g = shares.create(t, days);
+                return end("Your share code: " + g.getCode() + "\nGive it only to the bank you choose. Valid " + days
+                        + " days. We sent it by SMS too. You will get an SMS each time it is used.");
+            }
+            case "2" -> {
+                int n = shares.revokeAll(t);
+                return end(n == 0 ? "You were not sharing your record with anyone." : "Done. " + n + " share code" + (n == 1 ? "" : "s") + " stopped. No bank can see your record now.");
+            }
+            default -> {
+                List<LenderAccess> views = shares.recentViews(t);
+                if (views.isEmpty()) return end("No bank has viewed your record.");
+                StringBuilder sb = new StringBuilder("Viewed by:");
+                views.stream().limit(4).forEach(v -> sb.append("\n").append(DAY.format(v.getViewedAt().atZone(ZoneId.of("Africa/Accra"))))
+                        .append(" ").append(v.getLenderName()));
+                return end(sb.toString());
+            }
+        }
+    }
+
+    private String createPin(Trader t, String[] in) {
+        if (in.length == 1) return con("To protect your record, create a 4-digit PIN.\nDo not use your MoMo PIN.\nEnter new PIN:");
+        if (!in[1].matches("\\d{4}")) return end("A PIN must be 4 digits. Please dial again.");
+        if (in.length == 2) return con("Enter the same PIN again:");
+        if (!in[1].equals(in[2])) return end("The PINs did not match. Please dial again.");
+        t.setPinHash(encoder.encode(in[1]));
+        traders.save(t);
+        sms.queue(t.getPhone(), "PIN_SET", templates.pinSet());
+        return end("PIN saved. Dial again and choose 4 to share your record with a bank.");
+    }
+
+    /** null when the PIN is right; otherwise the END screen to show. */
+    private String checkPin(Trader t, String pin) {
+        String key = "pin:" + t.getPhone();
+        if (limiter.isBlocked(key, PIN_MAX_FAILURES, PIN_LOCK_MS)) {
+            return end("Too many wrong PINs. Sharing is locked for 30 minutes.");
+        }
+        if (pin == null || !pin.matches("\\d{4}") || !encoder.matches(pin, t.getPinHash())) {
+            limiter.recordFailure(key, PIN_LOCK_MS);
+            return end("Wrong PIN. Please dial again.");
+        }
+        limiter.reset(key);
+        return null;
+    }
+
+    // ── 5. Score ────────────────────────────────────────────────────────
+
+    private String score(Trader t) {
+        Views.ScoreResult s = scores.score(t);
+        if (!s.enoughHistory()) return end("Your TideWise score is not ready yet. " + s.tip());
+        return end("TideWise score: " + s.score() + "/100\n" + s.bandLabel() + "\nSaved on " + s.metrics().consistencyPct()
+                + "% of market days.\nTip: " + s.tip());
+    }
+
+    // ── helpers ─────────────────────────────────────────────────────────
+
+    private static String con(String s) {
+        return "CON " + cap(s);
+    }
+
+    private static String end(String s) {
+        return "END " + cap(s);
+    }
+
+    private static String cap(String s) {
+        int max = MAX_LEN - 4; // the limit includes the "CON "/"END " prefix
+        return s.length() <= max ? s : s.substring(0, max - 3) + "...";
+    }
+}
