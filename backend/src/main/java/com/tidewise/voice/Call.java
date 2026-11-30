@@ -29,6 +29,12 @@ final class Call {
     /** The last step without any one-off feedback ("Sorry, that key..."), for 9 = repeat and for timeouts. */
     Step repeatable;
 
+    /** Set on a cash-out approval call. */
+    Long cashoutId;
+    /** What the PIN step approves. */
+    enum PinFor { SEND, CASHOUT }
+    PinFor pinFor = PinFor.SEND;
+
     // Send in progress
     String sendTo;
     String sendToName;

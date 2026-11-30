@@ -8,6 +8,7 @@ public enum CallState {
     SEND_NUMBER,
     SEND_AMOUNT,
     SEND_READBACK,
+    CASHOUT_READBACK,
     PIN,
     PIN_LOCKED,
     HISTORY,

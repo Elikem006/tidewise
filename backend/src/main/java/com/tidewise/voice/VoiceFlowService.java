@@ -1,5 +1,6 @@
 package com.tidewise.voice;
 
+import com.tidewise.agent.CashoutService;
 import com.tidewise.common.ApiException;
 import com.tidewise.common.Money;
 import com.tidewise.common.PhoneNumbers;
@@ -25,7 +26,10 @@ import java.util.Optional;
  * - The PIN is collected with {@code secret: true}, passed straight to the wallet and never stored, logged or echoed.
  * - On menus (one key), 9 repeats and 0 goes to the main menu. While typing a number, amount or PIN,
  *   9 and 0 are digits, so * goes back to the main menu instead.
- * - Silence: the prompt is repeated once, then the call ends politely.
+ * - Silence: the prompt is repeated once, then the call ends politely. Silence or hanging up on a cash-out
+ *   approval refuses it: only her "1" and PIN can say yes.
+ * - The agent never handles her phone: a cash-out rings HER phone, reads back the agent's name, place
+ *   and amount, and is approved with HER PIN.
  */
 @Service
 public class VoiceFlowService {
@@ -33,12 +37,15 @@ public class VoiceFlowService {
     private final CallStore calls;
     private final Prompts prompts;
     private final WalletService wallets;
+    private final CashoutService cashouts;
     private final long lockMinutes;
 
-    public VoiceFlowService(CallStore calls, Prompts prompts, WalletService wallets, WalletProperties walletProps) {
+    public VoiceFlowService(CallStore calls, Prompts prompts, WalletService wallets, CashoutService cashouts,
+                            WalletProperties walletProps) {
         this.calls = calls;
         this.prompts = prompts;
         this.wallets = wallets;
+        this.cashouts = cashouts;
         this.lockMinutes = walletProps.pinLock().toMinutes();
     }
 
@@ -58,7 +65,12 @@ public class VoiceFlowService {
         String e164 = PhoneNumbers.normalize(phone);
         wallets.find(e164).orElseThrow(() ->
                 new ApiException(HttpStatus.NOT_FOUND, "WALLET_NOT_FOUND", "No TideWise wallet for this number."));
-        calls.ring(e164, Call.IncomingReason.CALLBACK);
+        calls.ring(e164, Call.IncomingReason.CALLBACK, null);
+    }
+
+    /** An agent asked for a cash-out: ring her phone so she can approve it there. Returns the call id. */
+    public String ringForCashout(String phone, Long cashoutId) {
+        return calls.ring(PhoneNumbers.normalize(phone), Call.IncomingReason.CASHOUT_APPROVAL, cashoutId).id;
     }
 
     public record Incoming(boolean ringing, String callId, String reason) {}
@@ -79,7 +91,10 @@ public class VoiceFlowService {
                 throw new ApiException(HttpStatus.CONFLICT, "NOT_RINGING", "This call is not ringing.");
             }
             calls.stopRinging(c);
-            // CASHOUT_APPROVAL is added on the agent cash-out branch; until then every answer is a callback.
+            if (c.incomingReason == Call.IncomingReason.CASHOUT_APPROVAL) {
+                c.lang = wallets.find(c.phone).map(WalletService.WalletView::lang).orElse("en");
+                return cashoutReadback(c);
+            }
             return welcome(c);
         }
     }
@@ -103,7 +118,10 @@ public class VoiceFlowService {
                 throw new ApiException(HttpStatus.CONFLICT, "NOT_ANSWERED", "Answer the call first.");
             }
             c.timeouts++;
-            if (c.timeouts >= 2 || c.repeatable == null) return goodbye(c, "common.timeout_goodbye");
+            if (c.timeouts >= 2 || c.repeatable == null) {
+                refusePendingCashout(c); // silence is never a yes
+                return goodbye(c, "common.timeout_goodbye");
+            }
             return c.repeatable;
         }
     }
@@ -114,6 +132,7 @@ public class VoiceFlowService {
             synchronized (c) {
                 c.ended = true;
                 calls.stopRinging(c);
+                refusePendingCashout(c);
             }
         });
     }
@@ -127,7 +146,8 @@ public class VoiceFlowService {
             case SEND_NUMBER -> sendNumber(c, keys);
             case SEND_AMOUNT -> sendAmount(c, keys);
             case SEND_READBACK -> sendReadbackKey(c, keys);
-            case PIN -> pin(c, keys);
+            case CASHOUT_READBACK -> cashoutReadbackKey(c, keys);
+            case PIN -> c.pinFor == Call.PinFor.CASHOUT ? cashoutPin(c, keys) : pin(c, keys);
             case LANGUAGE -> languageKey(c, keys);
             default -> throw new ApiException(HttpStatus.CONFLICT, "CALL_ENDED", "This call has ended.");
         };
@@ -220,7 +240,10 @@ public class VoiceFlowService {
 
     private Step sendReadbackKey(Call c, String k) {
         return switch (k) {
-            case "1" -> step(c, CallState.PIN, List.of(prompts.say("pin.enter")), Step.Input.pin());
+            case "1" -> {
+                c.pinFor = Call.PinFor.SEND;
+                yield step(c, CallState.PIN, List.of(prompts.say("pin.enter")), Step.Input.pin());
+            }
             case "2" -> mainMenu(c, List.of(prompts.say("send.cancelled")));
             case "9" -> sendReadback(c);
             case "0" -> mainMenu(c, List.of());
@@ -249,6 +272,66 @@ public class VoiceFlowService {
             case OVER_LIMIT -> mainMenu(c, List.of(prompts.say("limit.daily",
                     Map.of("remaining", Money.spoken(wallets.remainingToday(c.phone))))));
         };
+    }
+
+    // -- Agent cash-out, approved on her own phone --------------------
+
+    private Step cashoutReadback(Call c) {
+        CashoutService.Details d = cashouts.details(c.cashoutId);
+        if (!d.waiting()) return goodbye(c, "cashout.expired");
+        return step(c, CallState.CASHOUT_READBACK, List.of(prompts.say("cashout.readback", Map.of(
+                "name", d.agentFirstName(), "place", d.agentPlace(), "amount", Money.spoken(d.amount())))), Step.Input.menu());
+    }
+
+    private Step cashoutReadbackKey(Call c, String k) {
+        return switch (k) {
+            case "1" -> {
+                if (!cashouts.details(c.cashoutId).waiting()) yield goodbye(c, "cashout.expired");
+                c.pinFor = Call.PinFor.CASHOUT;
+                yield step(c, CallState.PIN, List.of(prompts.say("pin.enter")), Step.Input.pin());
+            }
+            case "2", "0" -> refuseCashout(c);
+            case "9" -> cashoutReadback(c);
+            default -> invalid(c);
+        };
+    }
+
+    /** The only place a cash-out moves money. Reached only from the cash-out read-back's "1". */
+    private Step cashoutPin(Call c, String pin) {
+        if (pin.equals("*")) return refuseCashout(c);
+        CashoutService.Approval a;
+        try {
+            a = cashouts.approve(c.cashoutId, pin);
+        } catch (ApiException e) {
+            return goodbye(c, "common.error");
+        }
+        if (a.outcome() == null) return goodbye(c, "cashout.expired");
+        WalletService.Outcome o = a.outcome();
+        return switch (o.status()) {
+            case OK -> goodbye(c, List.of(prompts.say("cashout.done", Map.of("amount", Money.spoken(o.amount()),
+                    "balance", Money.spoken(o.balanceAfter()))), prompts.say("main.goodbye")));
+            case WRONG_PIN -> withLeadIn(step(c, CallState.PIN, List.of(prompts.say("pin.enter")), Step.Input.pin()),
+                    List.of(prompts.say("pin.wrong", Map.of("tries", tries(o.attemptsLeft())))));
+            case PIN_LOCKED -> locked(c);
+            case INSUFFICIENT_FUNDS -> goodbye(c, List.of(prompts.say("cashout.insufficient",
+                    Map.of("balance", Money.spoken(wallets.balance(c.phone)))), prompts.say("main.goodbye")));
+            case OVER_LIMIT -> goodbye(c, List.of(prompts.say("limit.daily",
+                    Map.of("remaining", Money.spoken(wallets.remainingToday(c.phone)))), prompts.say("main.goodbye")));
+        };
+    }
+
+    private Step refuseCashout(Call c) {
+        cashouts.refuse(c.cashoutId);
+        return goodbye(c, "cashout.refused");
+    }
+
+    private void refusePendingCashout(Call c) {
+        if (c.cashoutId == null) return;
+        try {
+            cashouts.refuse(c.cashoutId);
+        } catch (RuntimeException ignored) {
+            // the call is ending anyway; the request expires by itself after 2 minutes
+        }
     }
 
     private Step locked(Call c) {
@@ -303,11 +386,15 @@ public class VoiceFlowService {
     }
 
     private Step goodbye(Call c, String key) {
+        return goodbye(c, List.of(prompts.say(key)));
+    }
+
+    private Step goodbye(Call c, List<Step.Say> say) {
         c.state = CallState.DONE;
         c.ended = true;
         c.repeatable = null;
         calls.stopRinging(c);
-        return new Step(c.id, CallState.DONE.name(), c.lang, List.of(prompts.say(key)), null, true);
+        return new Step(c.id, CallState.DONE.name(), c.lang, List.copyOf(say), null, true);
     }
 
     private static String tries(int n) {
