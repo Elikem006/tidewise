@@ -102,7 +102,7 @@ class VoiceFlowTest {
 
     @Test
     void balanceThenStarRepeatsAndHashGoesBack() throws Exception {
-        JsonNode s = press(call(HERO_PHONE), "1");
+        JsonNode s = press(press(call(HERO_PHONE), "1"), "1234");
         assertThat(s.get("state").asText()).isEqualTo("BALANCE");
         assertThat(text(s)).isEqualTo("Your balance is 280 cedis. Press hash for the main menu, or 9 for your last transactions.");
         assertThat(text(press(s, "*"))).isEqualTo(text(s));
@@ -229,7 +229,7 @@ class VoiceFlowTest {
 
     @Test
     void silenceRepeatsThenHelpsThenSaysGoodbye() throws Exception {
-        JsonNode menu = press(call(HERO_PHONE), "1");
+        JsonNode menu = press(press(call(HERO_PHONE), "1"), "1234");
         JsonNode first = silence(menu);
         assertThat(first.get("state").asText()).isEqualTo("BALANCE");
         assertThat(text(first)).isEqualTo(text(menu));
@@ -260,7 +260,7 @@ class VoiceFlowTest {
 
     @Test
     void historyReadsTheLastTransactions() throws Exception {
-        JsonNode s = press(call(HERO_PHONE), "9");
+        JsonNode s = press(press(call(HERO_PHONE), "9"), "1234");
         assertThat(s.get("state").asText()).isEqualTo("HISTORY");
         assertThat(text(s)).startsWith("Your last transactions. 20 cedis sent to Issahaku at Lamashegu, Tamale. 300 cedis added to your wallet.");
     }
@@ -349,7 +349,7 @@ class VoiceFlowTest {
         JsonNode h = press(s, "0");
         assertThat(h.get("state").asText()).isEqualTo("MAIN_MENU");
         assertThat(keys(h)).containsExactly("help.main", "main.menu");
-        assertThat(keys(press(press(s, "1"), "0"))).containsExactly("help.info", "balance.say");
+        assertThat(keys(press(press(press(s, "1"), "1234"), "0"))).containsExactly("help.info", "balance.say");
         JsonNode rb = press(press(press(press(s, "#"), "2"), HELPER_PHONE), "30");
         assertThat(keys(press(rb, "0"))).containsExactly("help.readback", "send.readback");
         // 0 at the PIN is just a digit: a wrong PIN, not help
@@ -387,5 +387,78 @@ class VoiceFlowTest {
         JsonNode next = call(PARTIAL_PHONE);
         assertThat(next.get("state").asText()).isEqualTo("MAIN_MENU");
         assertThat(next.get("lang").asText()).isEqualTo("dag");
+    }
+
+    @Test
+    void balanceNeedsThePinOncePerCall() throws Exception {
+        JsonNode s = press(call(HERO_PHONE), "1");
+        assertThat(s.get("state").asText()).isEqualTo("PIN");
+        assertThat(keys(s)).containsExactly("pin.enter_view");
+        assertThat(s.get("input").get("secret").asBoolean()).isTrue();
+        assertThat(text(s)).doesNotContain("280");
+
+        s = press(s, "1234");
+        assertThat(s.get("state").asText()).isEqualTo("BALANCE");
+        assertThat(text(s)).startsWith("Your balance is 280 cedis.");
+
+        // The rest of this call: no PIN again for balance or history
+        s = press(s, "9");
+        assertThat(s.get("state").asText()).isEqualTo("HISTORY");
+        s = press(press(s, "#"), "1");
+        assertThat(s.get("state").asText()).isEqualTo("BALANCE");
+
+        // A new call asks again
+        assertThat(press(call(HERO_PHONE), "9").get("state").asText()).isEqualTo("PIN");
+        assertThat(String.join("\n", bodies)).doesNotContain("1234");
+    }
+
+    @Test
+    void aWrongPinNeverRevealsTheBalanceAndSharesTheLockWithPayments() throws Exception {
+        JsonNode s = press(call(HERO_PHONE), "1");
+        s = press(s, "8642");
+        assertThat(s.get("state").asText()).isEqualTo("PIN");
+        assertThat(keys(s)).containsExactly("pin.wrong", "pin.enter_view");
+        assertThat(text(s)).startsWith("That PIN is not right, you have 2 tries left.");
+        // one wrong try while sending, in another call: the same count
+        JsonNode send = press(press(press(press(call(HERO_PHONE), "2"), HELPER_PHONE), "10"), "1");
+        assertThat(text(press(send, "8642"))).startsWith("That PIN is not right, you have 1 try left.");
+        s = press(s, "8642");
+        assertThat(s.get("state").asText()).isEqualTo("PIN_LOCKED");
+        assertThat(s.get("end").asBoolean()).isTrue();
+        String all = String.join("\n", bodies);
+        assertThat(all).doesNotContain("8642").doesNotContain("280 cedis");
+    }
+
+    @Test
+    void hashAloneAtTheBalancePinGoesBack() throws Exception {
+        JsonNode s = press(press(call(HERO_PHONE), "1"), "#");
+        assertThat(s.get("state").asText()).isEqualTo("MAIN_MENU");
+        assertThat(keys(s)).containsExactly("main.menu");
+    }
+
+    @Test
+    void aRightPinWhileSendingAlsoOpensTheBalance() throws Exception {
+        JsonNode s = press(press(press(press(call(HERO_PHONE), "2"), HELPER_PHONE), "30"), "1");
+        s = press(s, "1234");
+        assertThat(keys(s)).containsExactly("send.done", "main.menu");
+        s = press(s, "1");
+        assertThat(s.get("state").asText()).isEqualTo("BALANCE");
+        assertThat(text(s)).startsWith("Your balance is 250 cedis.");
+    }
+
+    @Test
+    void moneyValuesCarryAnAmountForNumberRecordings() throws Exception {
+        JsonNode bal = press(press(call(HERO_PHONE), "1"), "1234");
+        JsonNode parts = bal.get("say").get(0).get("parts");
+        assertThat(parts.get(1).get("text").asText()).isEqualTo("280 cedis");
+        assertThat(parts.get(1).get("amount").asText()).isEqualTo("280.00");
+        assertThat(parts.get(0).has("amount")).isFalse();
+
+        JsonNode rb = press(press(press(press(bal, "#"), "2"), HELPER_PHONE), "30");
+        JsonNode rbParts = rb.get("say").get(0).get("parts");
+        assertThat(rbParts.get(1).get("amount").asText()).isEqualTo("30.00");
+        // a name is text only
+        assertThat(rbParts.get(3).get("text").asText()).isEqualTo("Rabi");
+        assertThat(rbParts.get(3).has("amount")).isFalse();
     }
 }

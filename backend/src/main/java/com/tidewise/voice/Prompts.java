@@ -1,11 +1,13 @@
 package com.tidewise.voice;
 
+import com.tidewise.common.Money;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -43,6 +45,7 @@ public class Prompts {
             Map.entry("send.done", "Sent {amount} to {name}. Your balance is {balance}."),
             Map.entry("send.insufficient", "You do not have enough money for this. Your balance is {balance}."),
             Map.entry("pin.enter", "Enter your 4-digit PIN on your keypad."),
+            Map.entry("pin.enter_view", "To hear your account, enter your 4-digit PIN on your keypad."),
             Map.entry("pin.wrong", "That PIN is not right, you have {tries} left. Enter your PIN again."),
             Map.entry("pin.locked", "Too many wrong PINs, so payments are locked for {minutes} minutes. Goodbye."),
             Map.entry("limit.daily", "This is over your daily limit. You can still use {remaining} today."),
@@ -77,6 +80,13 @@ public class Prompts {
 
     private final Map<String, String> texts;
 
+    /** A money value in a prompt: spoken as "12 cedis 50 pesewas", and carried as "12.50" for number recordings. */
+    public record Amount(BigDecimal value) {}
+
+    public static Amount amount(BigDecimal value) {
+        return new Amount(value);
+    }
+
     public Prompts() {
         this(loadFile());
     }
@@ -99,8 +109,8 @@ public class Prompts {
         return t;
     }
 
-    /** Fills the placeholders and, when there are any, adds the recording parts. */
-    public Step.Say say(String key, Map<String, String> values) {
+    /** Fills the placeholders and, when there are any, adds the recording parts. Values are text or {@link Amount}. */
+    public Step.Say say(String key, Map<String, ?> values) {
         String template = template(key);
         Matcher m = PLACEHOLDER.matcher(template);
         StringBuilder text = new StringBuilder();
@@ -110,9 +120,16 @@ public class Prompts {
         while (m.find()) {
             String before = template.substring(last, m.start());
             if (!before.isBlank()) parts.add(new Step.Part(key + "." + piece++, before.trim()));
-            String v = values.get(m.group(1));
-            if (v == null) throw new IllegalArgumentException("Missing value {" + m.group(1) + "} for prompt " + key);
-            parts.add(new Step.Part(null, v));
+            Object raw = values.get(m.group(1));
+            if (raw == null) throw new IllegalArgumentException("Missing value {" + m.group(1) + "} for prompt " + key);
+            String v;
+            if (raw instanceof Amount a) {
+                v = Money.spoken(a.value());
+                parts.add(new Step.Part(null, v, Money.of(a.value()).toPlainString()));
+            } else {
+                v = raw.toString();
+                parts.add(new Step.Part(null, v));
+            }
             text.append(before).append(v);
             last = m.end();
         }

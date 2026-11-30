@@ -23,8 +23,14 @@ public record Step(String callId, String state, String lang, List<Say> say, Inpu
      */
     public record Say(String key, String text, @JsonInclude(JsonInclude.Include.NON_NULL) List<Part> parts) {}
 
-    /** A recorded piece ({@code key} set) or a filled-in value to speak ({@code key} null). */
-    public record Part(String key, String text) {}
+    /**
+     * A recorded piece ({@code key} set) or a filled-in value to speak ({@code key} null).
+     * {@code amount} is set on money values ("280.00"), so the phone can play recorded number clips
+     * (e.g. Dagbani "280" + "cedis") instead of speaking the English {@code text}.
+     */
+    public record Part(String key, String text, @JsonInclude(JsonInclude.Include.NON_NULL) String amount) {
+        public Part(String key, String text) { this(key, text, null); }
+    }
 
     /**
      * @param secret      true for the PIN: the phone beeps per key and never speaks or shows the digits

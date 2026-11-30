@@ -120,6 +120,12 @@ public class WalletService {
         return Money.of(limitOf(w).subtract(usedToday(w)).max(BigDecimal.ZERO));
     }
 
+    /** Checks her PIN without moving money (for hearing the balance). Same tries and lock as payments. */
+    @Transactional(readOnly = true)
+    public PinGuard.Check checkPin(String phone, String pin) {
+        return pins.check(load(phone), pin);
+    }
+
     public boolean isLocked(String phone) {
         return pins.isLocked(PhoneNumbers.normalize(phone));
     }
