@@ -297,6 +297,12 @@ function ScoreCard({ score }: { score: ScoreResult | null }) {
           <Text style={type.small}>{f.detail}</Text>
         </View>
       ))}
+      {score.momoVerifiedPct != null ? (
+        <View style={styles.factorHead} accessible accessibilityLabel={`${score.momoVerifiedPct} percent of payments verified by MoMo`}>
+          <Text style={type.body}>Verified by MoMo</Text>
+          <Text style={type.bodyStrong}>{score.momoVerifiedPct}% of payments</Text>
+        </View>
+      ) : null}
       {score.tip ? (
         <View style={styles.tip}>
           <Ionicons name="bulb-outline" size={20} color="#7A5200" />

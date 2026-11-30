@@ -103,6 +103,43 @@ class ScoreServiceTest {
     }
 
     @Test
+    void momoVerifiedPctIsTheShareOfCountedPaymentsConfirmedByMoMo() {
+        LocalDate joined = TODAY.minusDays(60);
+        var list = history(joined, TODAY, 1.0, 10);
+        for (int i = 0; i < list.size(); i++) {
+            Contribution c = list.get(i);
+            if (i % 4 == 0) { // every 4th payment came in by MoMo, with an MTN reference
+                c.setMethod(com.tidewise.domain.PaymentMethod.MOMO);
+                c.setMomoReferenceId("ref-" + i);
+            } else {
+                c.setMethod(com.tidewise.domain.PaymentMethod.CASH);
+            }
+        }
+        long momo = list.stream().filter(c -> c.getMethod() == com.tidewise.domain.PaymentMethod.MOMO).count();
+        var s = score(joined, list, 1);
+        assertThat(s.momoVerifiedPct()).isEqualTo((int) Math.round(100.0 * momo / list.size()));
+        // Informational only: the same history scores the same whether paid by cash or MoMo
+        list.forEach(c -> { c.setMethod(com.tidewise.domain.PaymentMethod.CASH); c.setMomoReferenceId(null); });
+        var cash = score(joined, list, 1);
+        assertThat(cash.momoVerifiedPct()).isZero();
+        assertThat(cash.score()).isEqualTo(s.score());
+        // Nothing counted yet: no ratio
+        assertThat(score(TODAY.minusDays(3), List.of(), 0).momoVerifiedPct()).isNull();
+    }
+
+    @Test
+    void scoreScreenOnUssdStaysUnder160EvenWithTheLongestTexts() {
+        var base = score(TODAY.minusDays(200), history(TODAY.minusDays(200), TODAY, 1.0, 11), 6);
+        var worst = new Views.ScoreResult(100, "C", "Building a record", true, base.summary(),
+                "Savings dropped recently. Getting back to the usual amount will help.", base.factors(),
+                new Views.ScoreMetrics(base.metrics().windowStart(), base.metrics().windowEnd(), 1, 1, 100, 1, 1, 6,
+                        base.metrics().savedInWindow(), base.metrics().avgMonthlySaved(), 6), 100, 0, 0);
+        String screen = "END " + UssdService.scoreScreen(worst);
+        assertThat(screen.length()).isLessThan(160);
+        assertThat(screen).contains("100% verified by MoMo");
+    }
+
+    @Test
     void decliningSaverLosesTrendPoints() {
         LocalDate joined = TODAY.minusDays(180);
         var list = history(joined, TODAY.minusDays(56), 1.0, 7);

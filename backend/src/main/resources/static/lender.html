@@ -215,7 +215,9 @@ function render({ statement: s, accessExpiresAt, timesViewed }) {
     ? `<div class="num">${sc.score}<small>/100</small></div><span class="band band-${sc.band}">${esc(sc.bandLabel)}</span>`
     : `<div class="num" style="font-size:3rem">New</div><span class="band">Not enough history yet</span>`;
   const open = sc.openDisputes || 0, total = sc.totalDisputes || 0;
-  const trustBlock = `<p class="trust" title="Payments with an open dispute are left out of the score until the collector resolves them">
+  const momoLine = sc.momoVerifiedPct == null ? '' : `<p class="trust" title="Share of the counted payments that came in through MTN MoMo, so the money movement is confirmed by MTN, not only by the collector">
+      <b>${sc.momoVerifiedPct}%</b> of payments verified by MoMo</p>`;
+  const trustBlock = momoLine + `<p class="trust" title="Payments with an open dispute are left out of the score until the collector resolves them">
       Disputes: <b class="${open > 0 ? 'open' : ''}">${open} open</b> / ${total} total</p>
     ${open > 0 ? `<p class="trust">${open === 1 ? 'The disputed payment is' : 'Disputed payments are'} left out of the score until resolved.</p>` : ''}`;
 

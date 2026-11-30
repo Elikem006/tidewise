@@ -268,8 +268,15 @@ public class UssdService {
     private String score(Trader t) {
         Views.ScoreResult s = scores.score(t);
         if (!s.enoughHistory()) return end("Your TideWise score is not ready yet. " + s.tip());
-        return end("TideWise score: " + s.score() + "/100\n" + s.bandLabel() + "\nSaved on " + s.metrics().consistencyPct()
-                + "% of market days.\nTip: " + s.tip());
+        return end(scoreScreen(s));
+    }
+
+    /** Kept under 160 characters even with the longest band label and tip. */
+    static String scoreScreen(Views.ScoreResult s) {
+        return "Score " + s.score() + "/100: " + s.bandLabel()
+                + "\nSaved " + s.metrics().consistencyPct() + "% of market days"
+                + (s.momoVerifiedPct() == null ? "" : "\n" + s.momoVerifiedPct() + "% verified by MoMo")
+                + "\nTip: " + s.tip();
     }
 
     // ── 6. Report a problem (dispute a payment) ─────────────────────────

@@ -78,6 +78,8 @@ export interface ScoreResult {
   summary?: string;
   tip?: string;
   factors?: ScoreFactor[];
+  /** Share of counted payments confirmed by MTN MoMo (not a score factor). Absent when nothing is counted yet. */
+  momoVerifiedPct?: number | null;
   /** Problem reports from the trader. Payments with an open report don't count in the score. */
   openDisputes: number;
   totalDisputes: number;

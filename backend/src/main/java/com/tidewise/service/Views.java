@@ -54,17 +54,19 @@ public final class Views {
                                BigDecimal savedInWindow, BigDecimal avgMonthlySaved, int cyclesCompleted) {}
 
     /**
+     * momoVerifiedPct: share of the counted payments (score window) confirmed through MTN MoMo rather than
+     * recorded as cash by the collector; null when there are none. Informational only, not a score factor.
      * openDisputes / totalDisputes: the trader's problem reports. Payments with an OPEN report are left out
      * of the score until the collector resolves them.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ScoreResult(Integer score, String band, String bandLabel, boolean enoughHistory,
                               String summary, String tip, List<ScoreFactor> factors, ScoreMetrics metrics,
-                              int openDisputes, int totalDisputes) {
+                              Integer momoVerifiedPct, int openDisputes, int totalDisputes) {
 
         public ScoreResult withDisputes(long open, long total) {
             return new ScoreResult(score, band, bandLabel, enoughHistory, summary, tip, factors, metrics,
-                    (int) open, (int) total);
+                    momoVerifiedPct, (int) open, (int) total);
         }
     }
 

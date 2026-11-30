@@ -2,6 +2,7 @@ package com.tidewise.service;
 
 import com.tidewise.common.Money;
 import com.tidewise.domain.Contribution;
+import com.tidewise.domain.PaymentMethod;
 import com.tidewise.domain.Trader;
 import com.tidewise.domain.TxStatus;
 import com.tidewise.repo.ContributionRepository;
@@ -167,7 +168,20 @@ public class ScoreService {
 
         Views.ScoreMetrics metrics = new Views.ScoreMetrics(start, today, marketDays.size(), daysSaved, consistencyPct,
                 current, longest, tenureMonths, savedInWindow, avgMonthly, cyclesCompleted);
-        return new Views.ScoreResult(enough ? score : null, band, label, enough, summary, tip, factors, metrics, 0, 0);
+        return new Views.ScoreResult(enough ? score : null, band, label, enough, summary, tip, factors, metrics,
+                momoVerifiedPct(completed), 0, 0);
+    }
+
+    /**
+     * Share of counted payments confirmed by MTN MoMo (the money really moved, with a MoMo reference),
+     * as opposed to cash entries only the collector vouches for. null when nothing is counted yet.
+     */
+    static Integer momoVerifiedPct(List<Contribution> counted) {
+        if (counted.isEmpty()) return null;
+        long momo = counted.stream()
+                .filter(c -> c.getMethod() == PaymentMethod.MOMO && c.getMomoReferenceId() != null)
+                .count();
+        return (int) Math.round(100.0 * momo / counted.size());
     }
 
     static List<LocalDate> marketDays(LocalDate from, LocalDate to, Set<LocalDate> savedDays) {
