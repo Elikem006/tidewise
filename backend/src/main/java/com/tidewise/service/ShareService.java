@@ -64,7 +64,7 @@ public class ShareService {
         g.setCreatedAt(now);
         g.setExpiresAt(now.plus(Duration.ofDays(days)));
         g = grants.save(g);
-        sms.queue(t.getPhone(), "SHARE_CODE", templates.shareCode(code, LocalDate.now(clock).plusDays(days)));
+        sms.queue(t.getPhone(), "SHARE_CODE", templates.shareCode(t.getLanguage(), code, LocalDate.now(clock).plusDays(days)));
         return g;
     }
 
@@ -74,7 +74,7 @@ public class ShareService {
         List<ShareGrant> active = grants.findByTraderIdAndRevokedAtIsNullAndExpiresAtAfter(t.getId(), now);
         active.forEach(g -> g.setRevokedAt(now));
         grants.saveAll(active);
-        sms.queue(t.getPhone(), "SHARE_STOPPED", templates.sharingStopped(active.size()));
+        sms.queue(t.getPhone(), "SHARE_STOPPED", templates.sharingStopped(t.getLanguage(), active.size()));
         return active.size();
     }
 
@@ -118,7 +118,7 @@ public class ShareService {
         g.setViewCount(g.getViewCount() + 1);
         grants.save(g);
         if (!recentlyNotified) {
-            sms.queue(g.getTrader().getPhone(), "SHARE_VIEWED", templates.shareViewed(lender, now));
+            sms.queue(g.getTrader().getPhone(), "SHARE_VIEWED", templates.shareViewed(g.getTrader().getLanguage(), lender, now));
         }
         return new Views.LenderView(statements.build(g.getTrader()), g.getExpiresAt(), g.getViewCount());
     }

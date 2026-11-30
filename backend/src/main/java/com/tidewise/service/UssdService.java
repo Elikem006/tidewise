@@ -245,7 +245,7 @@ public class UssdService {
         if (!in[1].equals(in[2])) return end("The PINs did not match. Please dial again.");
         t.setPinHash(encoder.encode(in[1]));
         traders.save(t);
-        sms.queue(t.getPhone(), "PIN_SET", templates.pinSet());
+        sms.queue(t.getPhone(), "PIN_SET", templates.pinSet(t.getLanguage()));
         return end("PIN saved. Dial again and choose 4 to share your record with a bank.");
     }
 

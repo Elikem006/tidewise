@@ -194,7 +194,7 @@ public class ContributionService {
         c.setStatus(TxStatus.FAILED);
         c.setFailureReason(reason);
         repo.save(c);
-        sms.queue(c.getTrader().getPhone(), "MOMO_FAILED", templates.momoFailed(Names.first(c.getTrader().getName()), c.getAmount()));
+        sms.queue(c.getTrader().getPhone(), "MOMO_FAILED", templates.momoFailed(c.getTrader().getLanguage(), Names.first(c.getTrader().getName()), c.getAmount()));
     }
 
     private void sendReceipt(Contribution c) {
@@ -205,7 +205,7 @@ public class ContributionService {
         Views.CycleView cv = cycles.view(c.getCycle());
         // Her very first completed payment: this receipt also says that TideWise never holds her money.
         boolean firstEver = repo.countByTraderIdAndStatus(c.getTrader().getId(), TxStatus.COMPLETED) == 1;
-        return templates.receipt(Names.first(c.getTrader().getName()), c.getAmount(), c.getMethod() == PaymentMethod.MOMO,
+        return templates.receipt(c.getTrader().getLanguage(), Names.first(c.getTrader().getName()), c.getAmount(), c.getMethod() == PaymentMethod.MOMO,
                 c.getRecordedAt(), cv.totalSaved(), cv.daysSaved(), c.getReceiptCode(),
                 Names.first(c.getCollector().getName()), firstEver);
     }

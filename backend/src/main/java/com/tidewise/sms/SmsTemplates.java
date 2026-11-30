@@ -2,6 +2,7 @@ package com.tidewise.sms;
 
 import com.tidewise.common.Money;
 import com.tidewise.common.TideWiseProperties;
+import com.tidewise.domain.Language;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -9,10 +10,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Map;
 
 /**
- * Every SMS TideWise sends. Kept short (ideally one 160-character segment) and in plain words,
- * because it is read on a basic phone by someone who may have limited English.
+ * Builds every SMS TideWise sends, in the trader's language. The texts themselves live in {@link SmsTexts},
+ * keyed by language; this class only fills in the {placeholders}. Messages to collectors are in English.
  */
 @Component
 public class SmsTemplates {
@@ -20,6 +22,9 @@ public class SmsTemplates {
     private static final ZoneId ZONE = ZoneId.of("Africa/Accra");
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM");
     private static final DateTimeFormatter DAY_TIME = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZONE);
+
+    /** Shown on the lender page, the demo console and the trader's first-ever receipt. */
+    public static final String NEVER_HOLDS = SmsTexts.EN.get("never_holds");
 
     private final String ussd;
 
@@ -31,60 +36,79 @@ public class SmsTemplates {
         return ussd;
     }
 
-    /** Shown on the lender page, the demo console and the trader's first-ever receipt. */
-    public static final String NEVER_HOLDS = "TideWise never holds your money. Payments go straight to your collector's MoMo.";
-
     /** firstEver: her very first receipt also explains that TideWise never holds the money. */
-    public String receipt(String firstName, BigDecimal amount, boolean momo, Instant at, BigDecimal cycleTotal,
+    public String receipt(Language lang, String firstName, BigDecimal amount, boolean momo, Instant at, BigDecimal cycleTotal,
                           long cycleDays, String receiptCode, String collectorFirstName, boolean firstEver) {
-        return "TideWise: " + firstName + ", " + Money.ghsShort(amount) + (momo ? " (MoMo)" : "")
-                + " received " + DAY_TIME.format(at) + ". Cycle total " + Money.ghsShort(cycleTotal)
-                + " (" + cycleDays + " days). Ref " + receiptCode + ". Collector " + collectorFirstName
-                + ". Check: " + ussd + (firstEver ? " " + NEVER_HOLDS : "");
+        return render(lang, "receipt", Map.of(
+                "name", firstName,
+                "amount", Money.ghsShort(amount),
+                "momo", momo ? SmsTexts.get(lang, "receipt.momo") : "",
+                "when", DAY_TIME.format(at),
+                "total", Money.ghsShort(cycleTotal),
+                "days", String.valueOf(cycleDays),
+                "ref", receiptCode,
+                "collector", collectorFirstName,
+                "ussd", ussd,
+                "neverHolds", firstEver ? " " + SmsTexts.get(lang, "never_holds") : ""));
     }
 
-    public String welcome(String firstName, String collectorName, BigDecimal daily) {
-        return "Welcome to TideWise, " + firstName + "! Your susu with " + collectorName
-                + " is now recorded. Daily: " + Money.ghsShort(daily)
-                + ". You get an SMS for every payment. Dial " + ussd + " to check your savings.";
+    public String welcome(Language lang, String firstName, String collectorName, BigDecimal daily) {
+        return render(lang, "welcome", Map.of("name", firstName, "collector", collectorName,
+                "daily", Money.ghsShort(daily), "ussd", ussd));
     }
 
-    public String payout(String firstName, BigDecimal net, BigDecimal gross, BigDecimal fee, boolean momo, LocalDate on) {
-        return "TideWise: " + firstName + ", your susu payout of " + Money.ghsShort(net)
-                + (momo ? " was sent to your MoMo" : " was paid in cash") + " on " + DAY.format(on)
-                + ". Saved " + Money.ghsShort(gross) + ", fee " + Money.ghsShort(fee) + ". A new cycle has started.";
+    public String payout(Language lang, String firstName, BigDecimal net, BigDecimal gross, BigDecimal fee, boolean momo, LocalDate on) {
+        return render(lang, "payout", Map.of("name", firstName, "net", Money.ghsShort(net),
+                "how", SmsTexts.get(lang, momo ? "payout.momo" : "payout.cash"), "date", DAY.format(on),
+                "gross", Money.ghsShort(gross), "fee", Money.ghsShort(fee)));
     }
 
-    public String momoFailed(String firstName, BigDecimal amount) {
-        return "TideWise: " + firstName + ", your MoMo payment of " + Money.ghsShort(amount)
-                + " did not go through. Nothing was taken. Your collector can try again or take cash.";
+    public String momoFailed(Language lang, String firstName, BigDecimal amount) {
+        return render(lang, "momo_failed", Map.of("name", firstName, "amount", Money.ghsShort(amount)));
     }
 
-    public String shareCode(String code, LocalDate expires) {
-        return "TideWise: Your share code is " + code + ". Give it only to the bank you choose. It expires "
-                + DAY.format(expires) + ". To stop sharing dial " + ussd + ", option 4.";
+    public String shareCode(Language lang, String code, LocalDate expires) {
+        return render(lang, "share_code", Map.of("code", code, "expires", DAY.format(expires), "ussd", ussd));
     }
 
-    public String shareViewed(String lenderName, Instant at) {
-        return "TideWise: " + trim(lenderName, 40) + " viewed your savings record on " + DAY_TIME.format(at)
-                + ". Not expected? Dial " + ussd + ", option 4 to stop sharing.";
+    public String shareViewed(Language lang, String lenderName, Instant at) {
+        return render(lang, "share_viewed", Map.of("lender", trim(lenderName, 40), "when", DAY_TIME.format(at), "ussd", ussd));
     }
 
-    public String sharingStopped(int count) {
-        return "TideWise: Sharing stopped. " + count + " share code" + (count == 1 ? " is" : "s are")
-                + " no longer valid. No lender can see your record now.";
+    public String sharingStopped(Language lang, int count) {
+        return render(lang, count == 1 ? "sharing_stopped.one" : "sharing_stopped.many", Map.of("count", String.valueOf(count)));
     }
 
-    /** To the collector, when one of her traders reports a problem with a payment. */
+    public String pinSet(Language lang) {
+        return render(lang, "pin_set", Map.of());
+    }
+
+    /** To the collector (always English), when one of her traders reports a problem with a payment. */
     public String disputeOpened(String traderFirstName, String receiptCode, BigDecimal amount, LocalDate paidOn,
                                 String reasonLabel, Long disputeId) {
-        return "TideWise: " + traderFirstName + " reported a problem with receipt " + receiptCode + " ("
-                + Money.ghsShort(amount) + ", " + DAY.format(paidOn) + "): " + reasonLabel + ". Ref " + disputeId
-                + ". Open the app to resolve it.";
+        return render(Language.EN, "dispute_opened", Map.of("name", traderFirstName, "ref", receiptCode,
+                "amount", Money.ghsShort(amount), "date", DAY.format(paidOn), "reason", reasonLabel,
+                "id", String.valueOf(disputeId)));
     }
 
-    public String pinSet() {
-        return "TideWise: Your PIN is set. Never tell anyone your PIN, not even your collector.";
+    /** Fills {key} placeholders. Values are inserted as-is (no recursive replacement). */
+    static String render(Language lang, String key, Map<String, String> values) {
+        String text = SmsTexts.get(lang, key);
+        StringBuilder out = new StringBuilder(text.length() + 64);
+        int i = 0;
+        while (i < text.length()) {
+            int open = text.indexOf('{', i);
+            if (open < 0) { out.append(text, i, text.length()); break; }
+            int close = text.indexOf('}', open);
+            if (close < 0) { out.append(text, i, text.length()); break; }
+            out.append(text, i, open);
+            String name = text.substring(open + 1, close);
+            String v = values.get(name);
+            if (v == null) throw new IllegalArgumentException("Missing value {" + name + "} for SMS " + key);
+            out.append(v);
+            i = close + 1;
+        }
+        return out.toString();
     }
 
     private static String trim(String s, int max) {

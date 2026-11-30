@@ -22,7 +22,8 @@ public class TraderService {
 
     public record CreateTrader(String name, String phone, String market, String goods, BigDecimal dailyAmount) {}
 
-    public record UpdateTrader(String name, String market, String goods, BigDecimal dailyAmount) {}
+    /** language: SMS language, EN or DAG (optional). */
+    public record UpdateTrader(String name, String market, String goods, BigDecimal dailyAmount, String language) {}
 
     private final TraderRepository traders;
     private final CollectorRepository collectors;
@@ -66,7 +67,7 @@ public class TraderService {
         t = traders.save(t);
         cycles.open(t, t.getJoinedOn());
 
-        sms.queue(phone, "WELCOME", templates.welcome(Names.first(t.getName()), Names.first(collector.getName()), daily));
+        sms.queue(phone, "WELCOME", templates.welcome(t.getLanguage(), Names.first(t.getName()), Names.first(collector.getName()), daily));
         return detail(collectorId, t.getId());
     }
 
@@ -77,6 +78,13 @@ public class TraderService {
         if (req.market() != null) t.setMarket(blankTo(req.market(), t.getMarket()));
         if (req.goods() != null) t.setGoods(blankTo(req.goods(), t.getGoods()));
         if (req.dailyAmount() != null) t.setDailyAmount(validAmount(req.dailyAmount()));
+        if (req.language() != null && !req.language().isBlank()) {
+            try {
+                t.setLanguage(com.tidewise.domain.Language.valueOf(req.language().trim().toUpperCase()));
+            } catch (IllegalArgumentException e) {
+                throw ApiException.badRequest("Language must be EN or DAG");
+            }
+        }
         traders.save(t);
         return detail(collectorId, traderId);
     }
