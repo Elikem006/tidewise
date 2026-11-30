@@ -29,10 +29,11 @@ public class Prompts {
     /** Backend fallback wording. Each prompt is at most two short sentences (AGENTS.md). */
     static final Map<String, String> DEFAULTS = Map.ofEntries(
             Map.entry("main.welcome", "Welcome to TideWise, {name}."),
-            Map.entry("main.menu", "Press 1 for your balance, 2 to send money, 3 for your last transactions, or 4 to change language."),
+            Map.entry("main.keys", "Press star to repeat a message, or 0 on a menu for help."),
+            Map.entry("main.menu", "Press 1 for your balance, 2 to send money, 9 for your last transactions, or 3 for language."),
             Map.entry("main.not_registered", "This number has no TideWise wallet yet. Goodbye."),
             Map.entry("main.goodbye", "Thank you for using TideWise. Goodbye."),
-            Map.entry("balance.say", "Your balance is {balance}. Press 0 for the main menu, or 9 to hear it again."),
+            Map.entry("balance.say", "Your balance is {balance}. Press hash for the main menu, or 9 for your last transactions."),
             Map.entry("send.enter_number", "Enter the 10-digit number to send to, then press hash."),
             Map.entry("send.unknown_number", "That number has no TideWise wallet. Enter the number again, then press hash."),
             Map.entry("send.self", "You cannot send money to your own number. Enter another number, then press hash."),
@@ -50,17 +51,28 @@ public class Prompts {
             Map.entry("cashout.refused", "Refused, no money was taken. Goodbye."),
             Map.entry("cashout.expired", "This cash out request has ended. Ask the agent to send it again."),
             Map.entry("cashout.insufficient", "You do not have enough money for this cash out. Your balance is {balance}."),
-            Map.entry("history.say", "Your last transactions. {items} Press 0 for the main menu, or 9 to hear them again."),
-            Map.entry("history.none", "You have no transactions yet. Press 0 for the main menu."),
+            Map.entry("history.say", "Your last transactions. {items} Press star to hear them again, or hash for the main menu."),
+            Map.entry("history.none", "You have no transactions yet. Press hash for the main menu."),
             Map.entry("history.item.SEND_OUT", "{amount} sent to {name}."),
             Map.entry("history.item.SEND_IN", "{amount} received from {name}."),
             Map.entry("history.item.CASHOUT", "{amount} cash out with {name}."),
             Map.entry("history.item.DEPOSIT", "{amount} added to your wallet."),
-            Map.entry("lang.menu", "Press 1 for English, 2 for Dagbani, or 3 for Twi."),
+            Map.entry("lang.menu", "Press 1 for English, or 2 for Dagbani."),
+            // Recorded by a native speaker in BOTH languages, since she hasn't chosen yet.
+            Map.entry("lang.first", "Welcome to TideWise. Press 1 for English, or 2 for Dagbani."),
             Map.entry("lang.set", "Language changed."),
             Map.entry("common.invalid", "Sorry, that key is not on the menu."),
             Map.entry("common.timeout_goodbye", "We did not hear anything. Goodbye."),
-            Map.entry("common.error", "Sorry, something went wrong. Please try again later.")
+            Map.entry("common.error", "Sorry, something went wrong. Please try again later."),
+            // Help: 0 on a menu, the second silence, or the third wrong key in a row.
+            Map.entry("help.main", "Press star to hear a message again, or hash to go back. Names and amounts are read to you before you confirm."),
+            Map.entry("help.info", "Press hash to go back to the main menu. Press star to hear this again."),
+            Map.entry("help.send_number", "Type the 10-digit phone number, then press hash. Press hash alone to go back."),
+            Map.entry("help.amount", "Type the amount in whole cedis, then press hash. Press hash alone to go back."),
+            Map.entry("help.readback", "Press 1 if the name and amount are right, or 2 to cancel. Press star to hear them again."),
+            Map.entry("help.pin", "Type your 4-digit PIN on your own keypad, nobody else ever needs it. Press hash alone to cancel."),
+            Map.entry("help.language", "Press 1 for English, or 2 for Dagbani. You can change it later from the main menu."),
+            Map.entry("help.cashout", "Press 1 to approve this cash out with your PIN, or 2 to refuse it. The agent never needs your PIN.")
     );
 
     private final Map<String, String> texts;

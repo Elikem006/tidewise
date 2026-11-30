@@ -43,6 +43,9 @@ public class Wallet {
     @Column(length = 8)
     private Language language = Language.EN;
 
+    /** False until she picks English or Dagbani on her first call. Null (older rows) means not yet. */
+    private Boolean languageChosen = false;
+
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal balance = BigDecimal.ZERO;
 
@@ -63,5 +66,9 @@ public class Wallet {
 
     public Language getLanguage() {
         return language == null ? Language.EN : language;
+    }
+
+    public boolean isLanguageChosen() {
+        return Boolean.TRUE.equals(languageChosen);
     }
 }

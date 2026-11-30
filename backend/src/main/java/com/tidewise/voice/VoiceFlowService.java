@@ -15,24 +15,33 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Runs a call as a series of {@link Step}s (docs/VOICE.md). The backend interprets every key press, so the
  * browser phone and a real Africa's Talking line behave the same.
  *
- * Rules (AGENTS.md):
- * - Read-back before money moves: a send always goes amount, then "You are sending X to Y at Z. Press 1",
- *   then the PIN. There is no path to the PIN that skips the read-back.
+ * Keys (FIN-B brief):
+ * - * repeats the current prompt, everywhere (while typing, it also throws away what was typed).
+ * - 0 gives help on every menu. While typing a number, amount or PIN, 0 is a digit, so help comes
+ *   on the second silence instead.
+ * - # alone goes back: to the main menu from a menu or while typing; it cancels at a send read-back or the PIN.
+ * - 9 on the main menu plays her last transactions.
+ * - A wrong key gets a gentle "sorry" and the same prompt; three in a row also play the help. Never a hang-up.
+ * - Silence: first the prompt again, then the help, then a polite goodbye.
+ *
+ * Money rules (AGENTS.md):
+ * - Read-back before money moves: a send always goes amount, read-back, "1", then the PIN.
  * - The PIN is collected with {@code secret: true}, passed straight to the wallet and never stored, logged or echoed.
- * - On menus (one key), 9 repeats and 0 goes to the main menu. While typing a number, amount or PIN,
- *   9 and 0 are digits, so * goes back to the main menu instead.
- * - Silence: the prompt is repeated once, then the call ends politely. Silence or hanging up on a cash-out
- *   approval refuses it: only her "1" and PIN can say yes.
- * - The agent never handles her phone: a cash-out rings HER phone, reads back the agent's name, place
- *   and amount, and is approved with HER PIN.
+ * - A cash-out rings HER phone, reads back the agent and amount, and needs HER "1" and PIN. Silence, hanging up
+ *   or declining refuses it.
  */
 @Service
 public class VoiceFlowService {
+
+    /** One-key menus, where 0 means help. */
+    private static final Set<CallState> MENUS = Set.of(CallState.MAIN_MENU, CallState.BALANCE, CallState.HISTORY,
+            CallState.LANGUAGE, CallState.LANGUAGE_FIRST, CallState.SEND_READBACK, CallState.CASHOUT_READBACK);
 
     private final CallStore calls;
     private final Prompts prompts;
@@ -92,6 +101,7 @@ public class VoiceFlowService {
             }
             calls.stopRinging(c);
             if (c.incomingReason == Call.IncomingReason.CASHOUT_APPROVAL) {
+                // The agent is waiting: go straight to the read-back, in her saved language.
                 c.lang = wallets.find(c.phone).map(WalletService.WalletView::lang).orElse("en");
                 return cashoutReadback(c);
             }
@@ -106,11 +116,14 @@ public class VoiceFlowService {
                 throw new ApiException(HttpStatus.CONFLICT, "NOT_ANSWERED", "Answer the call first.");
             }
             c.timeouts = 0;
-            return handle(c, digits == null ? "" : digits.trim());
+            String k = digits == null ? "" : digits.trim();
+            if (k.equals("*")) return repeat(c);
+            if (k.equals("0") && MENUS.contains(c.state)) return help(c);
+            return handle(c, k);
         }
     }
 
-    /** 8 seconds of silence: repeat the prompt once, then say goodbye. */
+    /** Silence: the prompt again, then the help, then goodbye. */
     public Step timeout(String callId) {
         Call c = calls.active(callId);
         synchronized (c) {
@@ -118,11 +131,11 @@ public class VoiceFlowService {
                 throw new ApiException(HttpStatus.CONFLICT, "NOT_ANSWERED", "Answer the call first.");
             }
             c.timeouts++;
-            if (c.timeouts >= 2 || c.repeatable == null) {
+            if (c.repeatable == null || c.timeouts >= 3) {
                 refusePendingCashout(c); // silence is never a yes
                 return goodbye(c, "common.timeout_goodbye");
             }
-            return c.repeatable;
+            return c.timeouts == 1 ? c.repeatable : help(c);
         }
     }
 
@@ -141,6 +154,7 @@ public class VoiceFlowService {
 
     private Step handle(Call c, String keys) {
         return switch (c.state) {
+            case LANGUAGE_FIRST -> firstLanguageKey(c, keys);
             case MAIN_MENU -> mainMenuKey(c, keys);
             case BALANCE, HISTORY -> infoKey(c, keys);
             case SEND_NUMBER -> sendNumber(c, keys);
@@ -157,7 +171,16 @@ public class VoiceFlowService {
         Optional<WalletService.WalletView> w = wallets.find(c.phone);
         if (w.isEmpty()) return goodbye(c, "main.not_registered");
         c.lang = w.get().lang();
-        return mainMenu(c, List.of(prompts.say("main.welcome", Map.of("name", w.get().firstName()))));
+        if (!w.get().languageChosen()) {
+            // Her first call: choose the language before anything else, then it is remembered.
+            return step(c, CallState.LANGUAGE_FIRST, List.of(prompts.say("lang.first")), Step.Input.menu());
+        }
+        return greeted(c, w.get().firstName());
+    }
+
+    /** "Welcome, Zuweira. Press star to repeat..." then the main menu. The key hint is said once per call. */
+    private Step greeted(Call c, String firstName) {
+        return mainMenu(c, List.of(prompts.say("main.welcome", Map.of("name", firstName)), prompts.say("main.keys")));
     }
 
     /** The main menu, after any lead-in (welcome, a receipt, an error). */
@@ -171,9 +194,9 @@ public class VoiceFlowService {
         return switch (k) {
             case "1" -> balance(c);
             case "2" -> step(c, CallState.SEND_NUMBER, List.of(prompts.say("send.enter_number")), Step.Input.phoneNumber());
-            case "3" -> history(c);
-            case "4" -> step(c, CallState.LANGUAGE, List.of(prompts.say("lang.menu")), Step.Input.menu());
-            case "9", "0" -> mainMenu(c, List.of());
+            case "3" -> step(c, CallState.LANGUAGE, List.of(prompts.say("lang.menu")), Step.Input.menu());
+            case "9" -> history(c);
+            case "#" -> mainMenu(c, List.of());
             default -> invalid(c);
         };
     }
@@ -195,17 +218,22 @@ public class VoiceFlowService {
                 Step.Input.menu());
     }
 
-    /** Balance and history: 9 repeats, 0 back to the main menu. */
+    /** Balance and history: 9 plays the last transactions, # goes back. */
     private Step infoKey(Call c, String k) {
         return switch (k) {
-            case "9" -> c.state == CallState.BALANCE ? balance(c) : history(c);
-            case "0" -> mainMenu(c, List.of());
+            case "9" -> history(c);
+            case "#" -> mainMenu(c, List.of());
             default -> invalid(c);
         };
     }
 
+    /** # alone (or nothing) while typing: go back. */
+    private static boolean back(String keys) {
+        return keys.isEmpty() || keys.equals("#");
+    }
+
     private Step sendNumber(Call c, String keys) {
-        if (keys.equals("*")) return mainMenu(c, List.of());
+        if (back(keys)) return mainMenu(c, List.of());
         String e164 = PhoneNumbers.tryNormalize(keys.replace("#", ""));
         Optional<WalletService.WalletView> to = e164 == null ? Optional.empty() : wallets.find(e164);
         if (to.isEmpty()) {
@@ -221,7 +249,7 @@ public class VoiceFlowService {
     }
 
     private Step sendAmount(Call c, String keys) {
-        if (keys.equals("*")) return mainMenu(c, List.of());
+        if (back(keys)) return mainMenu(c, List.of());
         String digits = keys.replace("#", "");
         BigDecimal amount = digits.matches("\\d{1,5}") ? new BigDecimal(digits) : null;
         if (amount == null || amount.signum() <= 0 || amount.compareTo(new BigDecimal("10000")) > 0) {
@@ -244,16 +272,14 @@ public class VoiceFlowService {
                 c.pinFor = Call.PinFor.SEND;
                 yield step(c, CallState.PIN, List.of(prompts.say("pin.enter")), Step.Input.pin());
             }
-            case "2" -> mainMenu(c, List.of(prompts.say("send.cancelled")));
-            case "9" -> sendReadback(c);
-            case "0" -> mainMenu(c, List.of());
+            case "2", "#" -> mainMenu(c, List.of(prompts.say("send.cancelled")));
             default -> invalid(c);
         };
     }
 
-    /** The only place money moves. Reached only from the read-back's "1". */
+    /** The only place a send moves money. Reached only from the read-back's "1". */
     private Step pin(Call c, String pin) {
-        if (pin.equals("*")) return mainMenu(c, List.of(prompts.say("send.cancelled")));
+        if (back(pin)) return mainMenu(c, List.of(prompts.say("send.cancelled")));
         if (c.sendTo == null || c.sendAmount == null) return mainMenu(c, List.of(prompts.say("common.error")));
         WalletService.Outcome o;
         try {
@@ -264,8 +290,7 @@ public class VoiceFlowService {
         return switch (o.status()) {
             case OK -> mainMenu(c, List.of(prompts.say("send.done", Map.of("amount", Money.spoken(o.amount()),
                     "name", c.sendToName, "balance", Money.spoken(o.balanceAfter())))));
-            case WRONG_PIN -> withLeadIn(step(c, CallState.PIN, List.of(prompts.say("pin.enter")), Step.Input.pin()),
-                    List.of(prompts.say("pin.wrong", Map.of("tries", tries(o.attemptsLeft())))));
+            case WRONG_PIN -> wrongPin(c, o.attemptsLeft());
             case PIN_LOCKED -> locked(c);
             case INSUFFICIENT_FUNDS -> mainMenu(c, List.of(prompts.say("send.insufficient",
                     Map.of("balance", Money.spoken(wallets.balance(c.phone))))));
@@ -274,7 +299,12 @@ public class VoiceFlowService {
         };
     }
 
-    // -- Agent cash-out, approved on her own phone --------------------
+    private Step wrongPin(Call c, int attemptsLeft) {
+        return withLeadIn(step(c, CallState.PIN, List.of(prompts.say("pin.enter")), Step.Input.pin()),
+                List.of(prompts.say("pin.wrong", Map.of("tries", tries(attemptsLeft)))));
+    }
+
+    // ── Agent cash-out, approved on her own phone ─────────────────────
 
     private Step cashoutReadback(Call c) {
         CashoutService.Details d = cashouts.details(c.cashoutId);
@@ -290,15 +320,14 @@ public class VoiceFlowService {
                 c.pinFor = Call.PinFor.CASHOUT;
                 yield step(c, CallState.PIN, List.of(prompts.say("pin.enter")), Step.Input.pin());
             }
-            case "2", "0" -> refuseCashout(c);
-            case "9" -> cashoutReadback(c);
+            case "2" -> refuseCashout(c);
             default -> invalid(c);
         };
     }
 
     /** The only place a cash-out moves money. Reached only from the cash-out read-back's "1". */
     private Step cashoutPin(Call c, String pin) {
-        if (pin.equals("*")) return refuseCashout(c);
+        if (back(pin)) return refuseCashout(c);
         CashoutService.Approval a;
         try {
             a = cashouts.approve(c.cashoutId, pin);
@@ -310,8 +339,7 @@ public class VoiceFlowService {
         return switch (o.status()) {
             case OK -> goodbye(c, List.of(prompts.say("cashout.done", Map.of("amount", Money.spoken(o.amount()),
                     "balance", Money.spoken(o.balanceAfter()))), prompts.say("main.goodbye")));
-            case WRONG_PIN -> withLeadIn(step(c, CallState.PIN, List.of(prompts.say("pin.enter")), Step.Input.pin()),
-                    List.of(prompts.say("pin.wrong", Map.of("tries", tries(o.attemptsLeft())))));
+            case WRONG_PIN -> wrongPin(c, o.attemptsLeft());
             case PIN_LOCKED -> locked(c);
             case INSUFFICIENT_FUNDS -> goodbye(c, List.of(prompts.say("cashout.insufficient",
                     Map.of("balance", Money.spoken(wallets.balance(c.phone)))), prompts.say("main.goodbye")));
@@ -342,42 +370,83 @@ public class VoiceFlowService {
                 List.of(prompts.say("pin.locked", Map.of("minutes", String.valueOf(lockMinutes)))), null, true);
     }
 
-    private Step languageKey(Call c, String k) {
-        Language lang = switch (k) {
+    // ── Language ───────────────────────────────────────────────────────
+
+    /** English or Dagbani (FIN-B). Twi stays in the code for later but is not offered. */
+    private static Language chosen(String k) {
+        return switch (k) {
             case "1" -> Language.EN;
             case "2" -> Language.DAG;
-            case "3" -> Language.TWI;
             default -> null;
         };
+    }
+
+    private Step firstLanguageKey(Call c, String k) {
+        Language lang = chosen(k);
+        if (lang == null) return invalid(c);
+        wallets.setLanguage(c.phone, lang);
+        c.lang = lang.name().toLowerCase();
+        return greeted(c, wallets.find(c.phone).map(WalletService.WalletView::firstName).orElse(""));
+    }
+
+    private Step languageKey(Call c, String k) {
+        Language lang = chosen(k);
         if (lang != null) {
             wallets.setLanguage(c.phone, lang);
             c.lang = lang.name().toLowerCase();
             return mainMenu(c, List.of(prompts.say("lang.set")));
         }
-        return switch (k) {
-            case "9" -> step(c, CallState.LANGUAGE, List.of(prompts.say("lang.menu")), Step.Input.menu());
-            case "0" -> mainMenu(c, List.of());
-            default -> invalid(c);
+        if (k.equals("#")) return mainMenu(c, List.of());
+        return invalid(c);
+    }
+
+    // ── Repeat, help, wrong keys ───────────────────────────────────────
+
+    private Step repeat(Call c) {
+        return c.repeatable != null ? c.repeatable : mainMenu(c, List.of());
+    }
+
+    private Step help(Call c) {
+        if (c.repeatable == null) return mainMenu(c, List.of(prompts.say("help.main")));
+        return withLeadIn(c.repeatable, List.of(prompts.say(helpKey(c.state))));
+    }
+
+    static String helpKey(CallState state) {
+        return switch (state) {
+            case BALANCE, HISTORY -> "help.info";
+            case SEND_NUMBER -> "help.send_number";
+            case SEND_AMOUNT -> "help.amount";
+            case SEND_READBACK -> "help.readback";
+            case PIN -> "help.pin";
+            case LANGUAGE, LANGUAGE_FIRST -> "help.language";
+            case CASHOUT_READBACK -> "help.cashout";
+            default -> "help.main";
         };
+    }
+
+    /** "Sorry, that key is not on the menu." and the same prompt; the third wrong key in a row adds the help. */
+    private Step invalid(Call c) {
+        if (c.repeatable == null) return mainMenu(c, List.of(prompts.say("common.invalid")));
+        c.wrongKeys++;
+        if (c.wrongKeys >= 3) {
+            c.wrongKeys = 0;
+            return withLeadIn(c.repeatable, List.of(prompts.say("common.invalid"), prompts.say(helpKey(c.state))));
+        }
+        return withLeadIn(c.repeatable, List.of(prompts.say("common.invalid")));
     }
 
     // ── Building steps ─────────────────────────────────────────────────
 
-    /** "Sorry, that key is not on the menu." then the same prompt again. */
-    private Step invalid(Call c) {
-        if (c.repeatable == null) return mainMenu(c, List.of(prompts.say("common.invalid")));
-        return withLeadIn(c.repeatable, List.of(prompts.say("common.invalid")));
-    }
-
-    /** A step she can hear again with 9 or after a silence. */
+    /** A step she can hear again with * or after a silence. */
     private Step step(Call c, CallState state, List<Step.Say> say, Step.Input input) {
         c.state = state;
+        c.wrongKeys = 0;
         Step s = new Step(c.id, state.name(), c.lang, List.copyOf(say), input, false);
         c.repeatable = s;
         return s;
     }
 
-    /** One-off feedback before a step; not repeated by 9 or a timeout. */
+    /** One-off feedback before a step; not repeated by * or a timeout. */
     private static Step withLeadIn(Step core, List<Step.Say> leadIn) {
         if (leadIn.isEmpty()) return core;
         List<Step.Say> all = new ArrayList<>(leadIn);

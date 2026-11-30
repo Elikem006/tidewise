@@ -23,7 +23,7 @@ import java.time.Instant;
  *
  * Wallets (PIN for all: tidewise.wallet.demo-pin, 1234 by default):
  *   0245100001  Zuweira Abdulai  (blind; the hero)       Aboabo, Tamale   GHS 280  English   trusted contact: Rabi
- *   0245100002  Issahaku Mahama  (partially sighted)     Lamashegu, Tamale GHS 150 Dagbani (falls back to English)
+ *   0245100002  Issahaku Mahama  (partially sighted)     Lamashegu, Tamale GHS 150 Dagbani; first call asks his language
  *   0245100003  Rabi Abdulai     (Zuweira's daughter)    Kalpohin, Tamale GHS 60   English
  * Agents:
  *   1  Kofi Mensah      Aboabo Market          0245200001
@@ -82,6 +82,10 @@ public class WalletDemoSeeder implements ApplicationRunner {
         Wallet hero = wallet("Zuweira Abdulai", HERO_PHONE, "Aboabo, Tamale", Language.EN, pinHash);
         Wallet partial = wallet("Issahaku Mahama", PARTIAL_PHONE, "Lamashegu, Tamale", Language.DAG, pinHash);
         Wallet helper = wallet("Rabi Abdulai", HELPER_PHONE, "Kalpohin, Tamale", Language.EN, pinHash);
+        // Zuweira and Rabi have chosen a language already, so the stage demo goes straight to the menu.
+        // Issahaku hasn't: his first call asks for English or Dagbani.
+        hero.setLanguageChosen(true);
+        helper.setLanguageChosen(true);
         hero.setTrustedContactName("Rabi");
         hero.setTrustedContactPhone(helper.getPhone());
 

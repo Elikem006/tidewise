@@ -28,14 +28,18 @@ public record Step(String callId, String state, String lang, List<Say> say, Inpu
 
     /**
      * @param secret      true for the PIN: the phone beeps per key and never speaks or shows the digits
-     * @param finishOnKey "#" for numbers and amounts; null means submit as soon as maxDigits are pressed
+     * @param finishOnKey "#" while typing (a number, amount or PIN); null means submit as soon as maxDigits are pressed.
+     *                    The phone always sends "*" at once, whatever the state: the backend repeats the prompt.
      */
     public record Input(int maxDigits, int timeoutSec, boolean secret, String finishOnKey) {
-        static final int TIMEOUT = 8;
+        /** Generous on purpose (FIN-B: USSD times out too fast). */
+        static final int MENU_TIMEOUT = 15;
+        static final int TYPING_TIMEOUT = 20;
 
-        static Input menu() { return new Input(1, TIMEOUT, false, null); }
-        static Input phoneNumber() { return new Input(10, TIMEOUT, false, "#"); }
-        static Input amount() { return new Input(5, TIMEOUT, false, "#"); }
-        static Input pin() { return new Input(4, TIMEOUT, true, null); }
+        static Input menu() { return new Input(1, MENU_TIMEOUT, false, null); }
+        static Input phoneNumber() { return new Input(10, TYPING_TIMEOUT, false, "#"); }
+        static Input amount() { return new Input(5, TYPING_TIMEOUT, false, "#"); }
+        /** Sent after 4 digits; # alone cancels. */
+        static Input pin() { return new Input(4, TYPING_TIMEOUT, true, "#"); }
     }
 }

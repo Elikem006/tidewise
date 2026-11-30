@@ -88,10 +88,10 @@ class VoiceFlowTest {
         assertThat(s.get("callId").asText()).startsWith("c_");
         assertThat(s.get("state").asText()).isEqualTo("MAIN_MENU");
         assertThat(s.get("lang").asText()).isEqualTo("en");
-        assertThat(keys(s)).containsExactly("main.welcome", "main.menu");
-        assertThat(text(s)).startsWith("Welcome to TideWise, Zuweira. Press 1 for your balance");
+        assertThat(keys(s)).containsExactly("main.welcome", "main.keys", "main.menu");
+        assertThat(text(s)).startsWith("Welcome to TideWise, Zuweira. Press star to repeat a message, or 0 on a menu for help. Press 1 for your balance");
         assertThat(s.get("input").get("maxDigits").asInt()).isEqualTo(1);
-        assertThat(s.get("input").get("timeoutSec").asInt()).isEqualTo(8);
+        assertThat(s.get("input").get("timeoutSec").asInt()).isEqualTo(15);
         assertThat(s.get("input").get("secret").asBoolean()).isFalse();
         assertThat(s.get("input").get("finishOnKey").isNull()).isTrue();
         assertThat(s.get("end").asBoolean()).isFalse();
@@ -101,12 +101,12 @@ class VoiceFlowTest {
     }
 
     @Test
-    void balanceThen9RepeatsAnd0GoesBack() throws Exception {
+    void balanceThenStarRepeatsAndHashGoesBack() throws Exception {
         JsonNode s = press(call(HERO_PHONE), "1");
         assertThat(s.get("state").asText()).isEqualTo("BALANCE");
-        assertThat(text(s)).isEqualTo("Your balance is 280 cedis. Press 0 for the main menu, or 9 to hear it again.");
-        assertThat(text(press(s, "9"))).isEqualTo(text(s));
-        JsonNode back = press(s, "0");
+        assertThat(text(s)).isEqualTo("Your balance is 280 cedis. Press hash for the main menu, or 9 for your last transactions.");
+        assertThat(text(press(s, "*"))).isEqualTo(text(s));
+        JsonNode back = press(s, "#");
         assertThat(back.get("state").asText()).isEqualTo("MAIN_MENU");
         assertThat(keys(back)).containsExactly("main.menu");
     }
@@ -120,6 +120,7 @@ class VoiceFlowTest {
 
         s = press(s, HELPER_PHONE);
         assertThat(s.get("state").asText()).isEqualTo("SEND_AMOUNT");
+        assertThat(s.get("input").get("timeoutSec").asInt()).isEqualTo(20);
 
         s = press(s, "30");
         assertThat(s.get("state").asText()).isEqualTo("SEND_READBACK");
@@ -154,11 +155,14 @@ class VoiceFlowTest {
     }
 
     @Test
-    void starGoesBackWhileTyping() throws Exception {
-        JsonNode s = press(press(call(HERO_PHONE), "2"), "*");
+    void hashAloneGoesBackWhileTypingAndCancelsAtThePin() throws Exception {
+        JsonNode s = press(press(call(HERO_PHONE), "2"), "");
+        assertThat(s.get("state").asText()).isEqualTo("MAIN_MENU");
+        s = press(press(press(s, "2"), HELPER_PHONE), "#");
         assertThat(s.get("state").asText()).isEqualTo("MAIN_MENU");
         s = press(press(press(press(s, "2"), HELPER_PHONE), "30"), "1");
-        s = press(s, "*");
+        assertThat(s.get("input").get("finishOnKey").asText()).isEqualTo("#");
+        s = press(s, "#");
         assertThat(keys(s)).containsExactly("send.cancelled", "main.menu");
         assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("280");
     }
@@ -224,14 +228,17 @@ class VoiceFlowTest {
     }
 
     @Test
-    void silenceRepeatsOnceThenSaysGoodbye() throws Exception {
+    void silenceRepeatsThenHelpsThenSaysGoodbye() throws Exception {
         JsonNode menu = press(call(HERO_PHONE), "1");
         JsonNode first = silence(menu);
         assertThat(first.get("state").asText()).isEqualTo("BALANCE");
         assertThat(text(first)).isEqualTo(text(menu));
         JsonNode second = silence(menu);
-        assertThat(second.get("end").asBoolean()).isTrue();
-        assertThat(keys(second)).containsExactly("common.timeout_goodbye");
+        assertThat(second.get("end").asBoolean()).isFalse();
+        assertThat(keys(second)).containsExactly("help.info", "balance.say");
+        JsonNode third = silence(menu);
+        assertThat(third.get("end").asBoolean()).isTrue();
+        assertThat(keys(third)).containsExactly("common.timeout_goodbye");
         send(post("/api/voice/calls/" + menu.get("callId").asText() + "/timeout"), 409);
     }
 
@@ -253,19 +260,22 @@ class VoiceFlowTest {
 
     @Test
     void historyReadsTheLastTransactions() throws Exception {
-        JsonNode s = press(call(HERO_PHONE), "3");
+        JsonNode s = press(call(HERO_PHONE), "9");
         assertThat(s.get("state").asText()).isEqualTo("HISTORY");
         assertThat(text(s)).startsWith("Your last transactions. 20 cedis sent to Issahaku at Lamashegu, Tamale. 300 cedis added to your wallet.");
     }
 
     @Test
     void changingLanguageIsSavedAndSentAsLang() throws Exception {
-        JsonNode s = press(press(call(HERO_PHONE), "4"), "2");
+        JsonNode s = press(press(call(HERO_PHONE), "3"), "2");
         assertThat(s.get("lang").asText()).isEqualTo("dag");
         assertThat(keys(s)).containsExactly("lang.set", "main.menu");
         assertThat(wallets.findByPhone("+233245100001").orElseThrow().getLanguage()).isEqualTo(Language.DAG);
         assertThat(call(HERO_PHONE).get("lang").asText()).isEqualTo("dag");
-        assertThat(press(press(call(HERO_PHONE), "4"), "3").get("lang").asText()).isEqualTo("twi");
+        // English and Dagbani only (FIN-B); 3 is not an option
+        JsonNode menu = press(press(call(HERO_PHONE), "3"), "3");
+        assertThat(menu.get("state").asText()).isEqualTo("LANGUAGE");
+        assertThat(keys(menu)).containsExactly("common.invalid", "lang.menu");
     }
 
     @Test
@@ -288,7 +298,7 @@ class VoiceFlowTest {
 
         JsonNode menu = send(post("/api/voice/calls/" + callId + "/answer"), 200);
         assertThat(menu.get("state").asText()).isEqualTo("MAIN_MENU");
-        assertThat(keys(menu)).containsExactly("main.welcome", "main.menu");
+        assertThat(keys(menu)).containsExactly("main.welcome", "main.keys", "main.menu");
         assertThat(send(get("/api/demo/phones/" + HERO_PHONE + "/incoming"), 200).get("ringing").asBoolean()).isFalse();
         send(post("/api/voice/calls/" + callId + "/answer"), 409);
     }
@@ -318,5 +328,64 @@ class VoiceFlowTest {
         send(post("/api/voice/calls/" + s.get("callId").asText() + "/hangup"), 200);
         assertThat(send(post("/api/voice/calls/" + s.get("callId").asText() + "/input").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"digits\":\"1\"}"), 409).get("code").asText()).isEqualTo("CALL_ENDED");
+    }
+
+    @Test
+    void starRepeatsEvenWhileTypingAndThrowsAwayWhatWasTyped() throws Exception {
+        JsonNode s = press(press(call(HERO_PHONE), "2"), HELPER_PHONE);
+        JsonNode again = press(s, "*");
+        assertThat(again.get("state").asText()).isEqualTo("SEND_AMOUNT");
+        assertThat(keys(again)).containsExactly("send.enter_amount");
+        s = press(press(again, "30"), "1");
+        JsonNode pinAgain = press(s, "*");
+        assertThat(pinAgain.get("state").asText()).isEqualTo("PIN");
+        assertThat(keys(pinAgain)).containsExactly("pin.enter");
+        assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("280");
+    }
+
+    @Test
+    void zeroGivesHelpOnEveryMenuButIsADigitWhileTyping() throws Exception {
+        JsonNode s = call(HERO_PHONE);
+        JsonNode h = press(s, "0");
+        assertThat(h.get("state").asText()).isEqualTo("MAIN_MENU");
+        assertThat(keys(h)).containsExactly("help.main", "main.menu");
+        assertThat(keys(press(press(s, "1"), "0"))).containsExactly("help.info", "balance.say");
+        JsonNode rb = press(press(press(press(s, "#"), "2"), HELPER_PHONE), "30");
+        assertThat(keys(press(rb, "0"))).containsExactly("help.readback", "send.readback");
+        // 0 at the PIN is just a digit: a wrong PIN, not help
+        JsonNode pin = press(rb, "1");
+        assertThat(text(press(pin, "0000"))).startsWith("That PIN is not right");
+    }
+
+    @Test
+    void threeWrongKeysInARowAddTheHelpButNeverHangUp() throws Exception {
+        JsonNode s = call(HERO_PHONE);
+        assertThat(keys(press(s, "7"))).containsExactly("common.invalid", "main.menu");
+        assertThat(keys(press(s, "8"))).containsExactly("common.invalid", "main.menu");
+        JsonNode third = press(s, "6");
+        assertThat(keys(third)).containsExactly("common.invalid", "help.main", "main.menu");
+        assertThat(third.get("end").asBoolean()).isFalse();
+        // the count starts again
+        assertThat(keys(press(s, "7"))).containsExactly("common.invalid", "main.menu");
+    }
+
+    @Test
+    void theFirstCallAsksForTheLanguageAndRemembersIt() throws Exception {
+        JsonNode s = call(PARTIAL_PHONE);   // Issahaku has never chosen
+        assertThat(s.get("state").asText()).isEqualTo("LANGUAGE_FIRST");
+        assertThat(keys(s)).containsExactly("lang.first");
+        assertThat(text(s)).isEqualTo("Welcome to TideWise. Press 1 for English, or 2 for Dagbani.");
+        assertThat(keys(press(s, "0"))).containsExactly("help.language", "lang.first");
+        assertThat(keys(press(s, "5"))).containsExactly("common.invalid", "lang.first");
+
+        JsonNode menu = press(s, "2");
+        assertThat(menu.get("state").asText()).isEqualTo("MAIN_MENU");
+        assertThat(menu.get("lang").asText()).isEqualTo("dag");
+        assertThat(keys(menu)).containsExactly("main.welcome", "main.keys", "main.menu");
+        assertThat(text(menu)).startsWith("Welcome to TideWise, Issahaku.");
+
+        JsonNode next = call(PARTIAL_PHONE);
+        assertThat(next.get("state").asText()).isEqualTo("MAIN_MENU");
+        assertThat(next.get("lang").asText()).isEqualTo("dag");
     }
 }
