@@ -96,6 +96,35 @@ public class SmsTemplates {
                 "id", String.valueOf(disputeId)));
     }
 
+    // ── TideWise Voice wallet (prototype) ───────────────────────────────
+
+    public String walletSent(Language lang, BigDecimal amount, String to, Instant at, BigDecimal balance, String ref) {
+        return render(lang, "wallet_sent", Map.of("amount", Money.ghsShort(amount), "to", trim(to, 40),
+                "when", DAY_TIME.format(at), "balance", Money.ghsShort(balance), "ref", ref));
+    }
+
+    public String walletReceived(Language lang, BigDecimal amount, String from, Instant at, BigDecimal balance, String ref) {
+        return render(lang, "wallet_received", Map.of("amount", Money.ghsShort(amount), "from", trim(from, 40),
+                "when", DAY_TIME.format(at), "balance", Money.ghsShort(balance), "ref", ref));
+    }
+
+    public String walletCashout(Language lang, BigDecimal amount, String agent, Instant at, BigDecimal balance, String ref) {
+        return render(lang, "wallet_cashout", Map.of("amount", Money.ghsShort(amount), "agent", trim(agent, 40),
+                "when", DAY_TIME.format(at), "balance", Money.ghsShort(balance), "ref", ref));
+    }
+
+    /** To her trusted contact for a large send. Says what happened, never her balance or PIN. */
+    public String walletAlertSend(Language lang, String firstName, BigDecimal amount, String to, Instant at) {
+        return render(lang, "wallet_alert.send", Map.of("name", firstName, "amount", Money.ghsShort(amount),
+                "to", trim(to, 40), "when", DAY_TIME.format(at)));
+    }
+
+    /** To her trusted contact for a large cash-out. Says what happened, never her balance or PIN. */
+    public String walletAlertCashout(Language lang, String firstName, BigDecimal amount, String agent, Instant at) {
+        return render(lang, "wallet_alert.cashout", Map.of("name", firstName, "amount", Money.ghsShort(amount),
+                "agent", trim(agent, 40), "when", DAY_TIME.format(at)));
+    }
+
     /** Fills {key} placeholders. Values are inserted as-is (no recursive replacement). */
     static String render(Language lang, String key, Map<String, String> values) {
         String text = SmsTexts.get(lang, key);

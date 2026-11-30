@@ -1,9 +1,9 @@
 package com.tidewise.service;
 
-final class Names {
+public final class Names {
     private Names() {}
 
-    static String first(String full) {
+    public static String first(String full) {
         if (full == null || full.isBlank()) return "";
         String[] parts = full.trim().split("\\s+");
         // "Hajia Amina Iddrisu" -> "Amina": honorifics are not first names.

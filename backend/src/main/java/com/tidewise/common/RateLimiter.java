@@ -4,6 +4,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
 
 /**
  * In-memory rate limiter, carried over from Tally. Used for login attempts,
@@ -19,6 +20,23 @@ public class RateLimiter {
     }
 
     private final Map<String, Window> windows = new ConcurrentHashMap<>();
+    private final LongSupplier nowMs;
+
+    public RateLimiter() {
+        this(System::currentTimeMillis);
+    }
+
+    /** For tests: a clock that can be moved forward to check that a lock expires. */
+    public RateLimiter(LongSupplier nowMs) {
+        this.nowMs = nowMs;
+    }
+
+    /** Failures counted so far in the current window (0 once it has expired). Does not count this call. */
+    public synchronized int count(String key, long windowMs) {
+        Window w = windows.get(key);
+        if (w == null || nowMs.getAsLong() - w.start > windowMs) return 0;
+        return w.count;
+    }
 
     /** Counts this call; false once the limit for the window is used up. */
     public synchronized boolean allow(String key, int max, long windowMs) {
@@ -35,7 +53,7 @@ public class RateLimiter {
     public synchronized boolean isBlocked(String key, int maxFailures, long windowMs) {
         Window w = windows.get(key);
         if (w == null) return false;
-        if (System.currentTimeMillis() - w.start > windowMs) {
+        if (nowMs.getAsLong() - w.start > windowMs) {
             windows.remove(key);
             return false;
         }
@@ -47,7 +65,7 @@ public class RateLimiter {
     }
 
     private Window current(String key, long windowMs) {
-        long now = System.currentTimeMillis();
+        long now = nowMs.getAsLong();
         Window w = windows.computeIfAbsent(key, k -> {
             Window n = new Window();
             n.start = now;

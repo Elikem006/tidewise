@@ -1,0 +1,314 @@
+package com.tidewise.wallet;
+
+import com.tidewise.TideWiseApplication;
+import com.tidewise.common.ApiException;
+import com.tidewise.common.Codes;
+import com.tidewise.common.Money;
+import com.tidewise.common.PhoneNumbers;
+import com.tidewise.domain.Language;
+import com.tidewise.service.Names;
+import com.tidewise.sms.SmsService;
+import com.tidewise.sms.SmsTemplates;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * PROTOTYPE simulated wallet: balance, send, cash-out, history and the daily limit.
+ *
+ * Rules it enforces (AGENTS.md):
+ * - No money moves without a correct PIN: {@link #send} and {@link #cashOut} take the PIN and check it first,
+ *   so no caller can move money around the check. The voice flow must still read the amount and name back
+ *   and get a "1" before it calls them.
+ * - Funds and the daily limit are only checked after the PIN, so nothing about her balance is revealed
+ *   to someone who doesn't have it.
+ * - Problems she should hear (wrong PIN, locked, not enough money, over the limit) come back as an
+ *   {@link Outcome}, not an exception, so the voice flow can speak them. Exceptions are for bad calls
+ *   (unknown wallet, invalid amount).
+ * - SMS receipts are queued inside the transaction and sent only after it commits.
+ */
+@Service
+public class WalletService {
+
+    public enum Status { OK, WRONG_PIN, PIN_LOCKED, INSUFFICIENT_FUNDS, OVER_LIMIT }
+
+    /**
+     * @param attemptsLeft for WRONG_PIN: tries left before the lock
+     * @param balanceAfter only set when OK
+     * @param counterparty as she hears it: "Rabi at Aboabo, Tamale" or "Kofi at Aboabo Market"
+     */
+    public record Outcome(Status status, int attemptsLeft, BigDecimal amount, BigDecimal balanceAfter,
+                          String receipt, String counterparty) {
+        public boolean ok() { return status == Status.OK; }
+    }
+
+    /** What the voice flow needs to read a wallet back. No PIN, no hash. */
+    public record WalletView(String phone, String firstName, String place, BigDecimal balance, String lang, boolean locked) {}
+
+    public record TxView(String type, BigDecimal amount, String counterparty, BigDecimal balanceAfter,
+                         Instant at, String receipt) {}
+
+    public record AgentView(Long id, String name, String firstName, String place) {}
+
+    private static final Set<WalletTx.Type> OUTGOING = Set.of(WalletTx.Type.SEND_OUT, WalletTx.Type.CASHOUT);
+    private static final BigDecimal MAX_SINGLE = new BigDecimal("10000");
+
+    private final WalletRepository wallets;
+    private final WalletTxRepository txs;
+    private final AgentRepository agents;
+    private final PinGuard pins;
+    private final SmsService sms;
+    private final SmsTemplates templates;
+    private final WalletProperties props;
+    private final Clock clock;
+
+    public WalletService(WalletRepository wallets, WalletTxRepository txs, AgentRepository agents, PinGuard pins,
+                         SmsService sms, SmsTemplates templates, WalletProperties props, Clock clock) {
+        this.wallets = wallets;
+        this.txs = txs;
+        this.agents = agents;
+        this.pins = pins;
+        this.sms = sms;
+        this.templates = templates;
+        this.props = props;
+        this.clock = clock;
+    }
+
+    // ── Reads ──────────────────────────────────────────────────────────
+
+    /** Empty when the number has no wallet (e.g. a send to someone not on TideWise). */
+    @Transactional(readOnly = true)
+    public Optional<WalletView> find(String phone) {
+        String e164 = PhoneNumbers.tryNormalize(phone);
+        return e164 == null ? Optional.empty() : wallets.findByPhone(e164).map(this::view);
+    }
+
+    @Transactional(readOnly = true)
+    public List<WalletView> all() {
+        return wallets.findAllByOrderByIdAsc().stream().map(this::view).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public BigDecimal balance(String phone) {
+        return Money.of(load(phone).getBalance());
+    }
+
+    /** Newest first. */
+    @Transactional(readOnly = true)
+    public List<TxView> history(String phone, int count) {
+        Wallet w = load(phone);
+        return txs.findByWalletIdOrderByIdDesc(w.getId(), PageRequest.of(0, Math.max(1, Math.min(count, 20)))).stream()
+                .map(t -> new TxView(t.getType().name(), Money.of(t.getAmount()), t.getCounterpartyName(),
+                        Money.of(t.getBalanceAfter()), t.getCreatedAt(), t.getReceipt()))
+                .toList();
+    }
+
+    /** How much more she can send or cash out today. */
+    @Transactional(readOnly = true)
+    public BigDecimal remainingToday(String phone) {
+        Wallet w = load(phone);
+        return Money.of(limitOf(w).subtract(usedToday(w)).max(BigDecimal.ZERO));
+    }
+
+    public boolean isLocked(String phone) {
+        return pins.isLocked(PhoneNumbers.normalize(phone));
+    }
+
+    @Transactional(readOnly = true)
+    public List<AgentView> agents() {
+        return agents.findAllByOrderByIdAsc().stream().map(WalletService::view).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public AgentView agent(Long id) {
+        return view(loadAgent(id));
+    }
+
+    // ── Writes ─────────────────────────────────────────────────────────
+
+    @Transactional
+    public void setLanguage(String phone, Language lang) {
+        load(phone).setLanguage(lang == null ? Language.EN : lang);
+    }
+
+    /** Sends money from one wallet to another. Call only after the read-back and her "1". */
+    @Transactional
+    public Outcome send(String fromPhone, String toPhone, BigDecimal amount, String pin) {
+        BigDecimal amt = validAmount(amount);
+        Long fromId = idOf(fromPhone);
+        Long toId = idOf(toPhone);
+        if (fromId.equals(toId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "SEND_TO_SELF", "You cannot send money to your own number.");
+        }
+
+        // Lock both rows, lower id first, so two sends between the same pair can't deadlock.
+        Wallet first = wallets.lockById(Math.min(fromId, toId)).orElseThrow();
+        Wallet second = wallets.lockById(Math.max(fromId, toId)).orElseThrow();
+        Wallet src = first.getId().equals(fromId) ? first : second;
+        Wallet dst = src == first ? second : first;
+        String toLabel = label(dst);
+
+        Outcome refused = checkPin(src, pin, amt, toLabel);
+        if (refused != null) return refused;
+        refused = checkFundsAndLimit(src, amt, toLabel);
+        if (refused != null) return refused;
+
+        Instant now = clock.instant();
+        String ref = newReceipt();
+        String fromLabel = label(src);
+        src.setBalance(Money.of(src.getBalance().subtract(amt)));
+        dst.setBalance(Money.of(dst.getBalance().add(amt)));
+        record(src, WalletTx.Type.SEND_OUT, amt, toLabel, dst.getPhone(), null, ref, now);
+        record(dst, WalletTx.Type.SEND_IN, amt, fromLabel, src.getPhone(), null, ref, now);
+
+        sms.queue(src.getPhone(), "WALLET_SENT",
+                templates.walletSent(src.getLanguage(), amt, toLabel, now, src.getBalance(), ref));
+        sms.queue(dst.getPhone(), "WALLET_RECEIVED",
+                templates.walletReceived(dst.getLanguage(), amt, fromLabel, now, dst.getBalance(), ref));
+        if (alerts(src, amt)) {
+            sms.queue(src.getTrustedContactPhone(), "WALLET_ALERT",
+                    templates.walletAlertSend(src.getLanguage(), Names.first(src.getName()), amt, toLabel, now));
+        }
+        return new Outcome(Status.OK, 0, amt, Money.of(src.getBalance()), ref, toLabel);
+    }
+
+    /**
+     * Takes cash out at an agent: debits her wallet, the agent hands over the cash. Call only after the agent's
+     * name, place and amount were read back on HER phone and she pressed 1. The agent never sees her PIN.
+     */
+    @Transactional
+    public Outcome cashOut(String phone, Long agentId, BigDecimal amount, String pin) {
+        BigDecimal amt = validAmount(amount);
+        Long id = idOf(phone);
+        Agent agent = loadAgent(agentId);
+        String agentLabel = Names.first(agent.getName()) + " at " + agent.getPlace();
+
+        Wallet locked = wallets.lockById(id).orElseThrow();
+        Outcome refused = checkPin(locked, pin, amt, agentLabel);
+        if (refused != null) return refused;
+        refused = checkFundsAndLimit(locked, amt, agentLabel);
+        if (refused != null) return refused;
+
+        Instant now = clock.instant();
+        String ref = newReceipt();
+        locked.setBalance(Money.of(locked.getBalance().subtract(amt)));
+        record(locked, WalletTx.Type.CASHOUT, amt, agentLabel, agent.getPhone(), agent.getId(), ref, now);
+
+        sms.queue(locked.getPhone(), "WALLET_CASHOUT",
+                templates.walletCashout(locked.getLanguage(), amt, agentLabel, now, locked.getBalance(), ref));
+        if (alerts(locked, amt)) {
+            sms.queue(locked.getTrustedContactPhone(), "WALLET_ALERT",
+                    templates.walletAlertCashout(locked.getLanguage(), Names.first(locked.getName()), amt, agentLabel, now));
+        }
+        return new Outcome(Status.OK, 0, amt, Money.of(locked.getBalance()), ref, agentLabel);
+    }
+
+    // ── Helpers ────────────────────────────────────────────────────────
+
+    /** null when the PIN is right; otherwise the outcome to speak. */
+    private Outcome checkPin(Wallet w, String pin, BigDecimal amt, String counterparty) {
+        PinGuard.Check c = pins.check(w, pin);
+        return switch (c.result()) {
+            case OK -> null;
+            case WRONG -> new Outcome(Status.WRONG_PIN, c.attemptsLeft(), amt, null, null, counterparty);
+            case LOCKED -> new Outcome(Status.PIN_LOCKED, 0, amt, null, null, counterparty);
+        };
+    }
+
+    private Outcome checkFundsAndLimit(Wallet w, BigDecimal amt, String counterparty) {
+        if (w.getBalance().compareTo(amt) < 0) {
+            return new Outcome(Status.INSUFFICIENT_FUNDS, 0, amt, null, null, counterparty);
+        }
+        if (usedToday(w).add(amt).compareTo(limitOf(w)) > 0) {
+            return new Outcome(Status.OVER_LIMIT, 0, amt, null, null, counterparty);
+        }
+        return null;
+    }
+
+    private BigDecimal usedToday(Wallet w) {
+        Instant since = LocalDate.now(clock).atStartOfDay(TideWiseApplication.ZONE).toInstant();
+        return txs.sumSince(w.getId(), OUTGOING, since);
+    }
+
+    private BigDecimal limitOf(Wallet w) {
+        return w.getDailyLimit() != null ? w.getDailyLimit() : props.dailyLimit();
+    }
+
+    private boolean alerts(Wallet w, BigDecimal amt) {
+        if (w.getTrustedContactPhone() == null || w.getTrustedContactPhone().isBlank()) return false;
+        BigDecimal threshold = w.getAlertThreshold() != null ? w.getAlertThreshold() : props.alertThreshold();
+        return amt.compareTo(threshold) >= 0;
+    }
+
+    private void record(Wallet w, WalletTx.Type type, BigDecimal amt, String counterparty, String counterpartyPhone,
+                        Long agentId, String ref, Instant at) {
+        WalletTx t = new WalletTx();
+        t.setWallet(w);
+        t.setType(type);
+        t.setAmount(amt);
+        t.setBalanceAfter(Money.of(w.getBalance()));
+        t.setCounterpartyName(counterparty);
+        t.setCounterpartyPhone(counterpartyPhone);
+        t.setAgentId(agentId);
+        t.setReceipt(ref);
+        t.setCreatedAt(at);
+        txs.save(t);
+    }
+
+    private String newReceipt() {
+        for (int i = 0; i < 10; i++) {
+            String r = Codes.receipt();
+            if (!txs.existsByReceipt(r)) return r;
+        }
+        throw new IllegalStateException("Could not make a unique receipt code");
+    }
+
+    private static BigDecimal validAmount(BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0) throw ApiException.badRequest("Amount must be more than 0");
+        if (amount.stripTrailingZeros().scale() > 2) throw ApiException.badRequest("Amount can have at most 2 decimal places");
+        if (amount.compareTo(MAX_SINGLE) > 0) throw ApiException.badRequest("Amount is too large");
+        return Money.of(amount);
+    }
+
+    private Wallet load(String phone) {
+        String e164 = PhoneNumbers.normalize(phone);
+        return wallets.findByPhone(e164).orElseThrow(() ->
+                new ApiException(HttpStatus.NOT_FOUND, "WALLET_NOT_FOUND", "No TideWise wallet for this number."));
+    }
+
+    private Long idOf(String phone) {
+        String e164 = PhoneNumbers.normalize(phone);
+        return wallets.findIdByPhone(e164).orElseThrow(() ->
+                new ApiException(HttpStatus.NOT_FOUND, "WALLET_NOT_FOUND", "No TideWise wallet for this number."));
+    }
+
+    private Agent loadAgent(Long id) {
+        if (id == null) throw ApiException.badRequest("Agent is required");
+        return agents.findById(id).orElseThrow(() ->
+                new ApiException(HttpStatus.NOT_FOUND, "AGENT_NOT_FOUND", "No agent with this id."));
+    }
+
+    /** "Rabi at Aboabo, Tamale", or just "Rabi" with no place. */
+    private static String label(Wallet w) {
+        String first = Names.first(w.getName());
+        return w.getPlace() == null || w.getPlace().isBlank() ? first : first + " at " + w.getPlace();
+    }
+
+    private WalletView view(Wallet w) {
+        return new WalletView(PhoneNumbers.toLocal(w.getPhone()), Names.first(w.getName()), w.getPlace(),
+                Money.of(w.getBalance()), w.getLanguage().name().toLowerCase(), pins.isLocked(w.getPhone()));
+    }
+
+    private static AgentView view(Agent a) {
+        return new AgentView(a.getId(), a.getName(), Names.first(a.getName()), a.getPlace());
+    }
+}
