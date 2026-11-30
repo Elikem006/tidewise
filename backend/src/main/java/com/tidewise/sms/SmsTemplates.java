@@ -31,12 +31,16 @@ public class SmsTemplates {
         return ussd;
     }
 
+    /** Shown on the lender page, the demo console and the trader's first-ever receipt. */
+    public static final String NEVER_HOLDS = "TideWise never holds your money. Payments go straight to your collector's MoMo.";
+
+    /** firstEver: her very first receipt also explains that TideWise never holds the money. */
     public String receipt(String firstName, BigDecimal amount, boolean momo, Instant at, BigDecimal cycleTotal,
-                          long cycleDays, String receiptCode, String collectorFirstName) {
+                          long cycleDays, String receiptCode, String collectorFirstName, boolean firstEver) {
         return "TideWise: " + firstName + ", " + Money.ghsShort(amount) + (momo ? " (MoMo)" : "")
                 + " received " + DAY_TIME.format(at) + ". Cycle total " + Money.ghsShort(cycleTotal)
                 + " (" + cycleDays + " days). Ref " + receiptCode + ". Collector " + collectorFirstName
-                + ". Check: " + ussd;
+                + ". Check: " + ussd + (firstEver ? " " + NEVER_HOLDS : "");
     }
 
     public String welcome(String firstName, String collectorName, BigDecimal daily) {

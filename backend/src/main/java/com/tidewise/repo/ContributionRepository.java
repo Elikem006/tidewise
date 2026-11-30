@@ -31,6 +31,8 @@ public interface ContributionRepository extends JpaRepository<Contribution, Long
 
     List<Contribution> findByStatusAndRecordedAtBefore(TxStatus status, Instant before);
 
+    long countByTraderIdAndStatus(Long traderId, TxStatus status);
+
     @Query("select coalesce(sum(c.amount), 0) from Contribution c where c.cycle.id = :cycleId and c.status = com.tidewise.domain.TxStatus.COMPLETED")
     BigDecimal sumCompletedInCycle(@Param("cycleId") Long cycleId);
 

@@ -37,6 +37,9 @@
   .score .num { font-size: clamp(4.5rem, 12vw, 7.5rem); line-height: .8; font-weight: 800; font-variation-settings: "wdth" 75; color: var(--indigo); font-variant-numeric: tabular-nums; }
   .score .num small { font-size: .3em; font-weight: 500; color: var(--muted); font-variation-settings: "wdth" 100; }
   .score .band { display: inline-block; margin-top: .5rem; padding: .3rem .75rem; border-radius: 999px; font-weight: 600; background: var(--mist); color: var(--indigo); }
+  .foot { margin: 3rem 0 2rem; padding-top: 1.2rem; border-top: 1px solid var(--mist); font-size: .95rem; color: var(--muted); }
+  .foot p { margin: .25rem 0; }
+  .foot strong { color: var(--ink); font-weight: 600; }
   .score .trust { margin: .6rem 0 0; font-size: .95rem; color: var(--muted); }
   .score .trust b { color: var(--ink); }
   .score .trust .open { color: var(--kola); }
@@ -132,6 +135,11 @@
   </section>
 
   <main id="record" class="record" hidden aria-live="polite"></main>
+
+  <footer class="foot">
+    <p><strong>TideWise never holds your money. Payments go straight to your collector's MoMo.</strong></p>
+    <p>Prototype with sample data.</p>
+  </footer>
 </div>
 
 <script>

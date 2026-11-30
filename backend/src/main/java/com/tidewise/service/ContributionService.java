@@ -203,9 +203,11 @@ public class ContributionService {
 
     private String receiptText(Contribution c) {
         Views.CycleView cv = cycles.view(c.getCycle());
+        // Her very first completed payment: this receipt also says that TideWise never holds her money.
+        boolean firstEver = repo.countByTraderIdAndStatus(c.getTrader().getId(), TxStatus.COMPLETED) == 1;
         return templates.receipt(Names.first(c.getTrader().getName()), c.getAmount(), c.getMethod() == PaymentMethod.MOMO,
                 c.getRecordedAt(), cv.totalSaved(), cv.daysSaved(), c.getReceiptCode(),
-                Names.first(c.getCollector().getName()));
+                Names.first(c.getCollector().getName()), firstEver);
     }
 
     private String uniqueReceipt() {
