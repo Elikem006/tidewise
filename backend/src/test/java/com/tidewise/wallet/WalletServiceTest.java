@@ -280,5 +280,6 @@ class WalletServiceTest {
         assertThatThrownBy(c::wallets).isInstanceOf(ApiException.class).extracting("code").isEqualTo("NOT_FOUND");
         assertThatThrownBy(c::agents).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> c.unlock(HERO_PHONE)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> c.firstCall(HERO_PHONE)).isInstanceOf(ApiException.class);
     }
 }

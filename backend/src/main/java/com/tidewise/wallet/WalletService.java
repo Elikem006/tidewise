@@ -203,6 +203,12 @@ public class WalletService {
 
     // ── Writes ─────────────────────────────────────────────────────────
 
+    /** Demo only: her next call is a first call again (language choice, then keypad practice). */
+    @Transactional
+    public void resetFirstCall(String phone) {
+        load(phone).setLanguageChosen(false);
+    }
+
     @Transactional
     public void setLanguage(String phone, Language lang) {
         Wallet w = load(phone);

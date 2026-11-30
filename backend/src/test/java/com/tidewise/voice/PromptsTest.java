@@ -27,9 +27,8 @@ class PromptsTest {
         for (String key : Prompts.DEFAULTS.keySet()) {
             if (key.equals("history.say")) continue; // the items are filled in; the frame itself is two sentences
             String t = Prompts.DEFAULTS.get(key);
-            int sentences = t.split("[.?!](\\s|$)").length;
-            assertThat(sentences).as(key + ": " + t).isLessThanOrEqualTo(2);
-            assertThat(t.length()).as(key).isLessThanOrEqualTo(110);
+            assertThat(Prompts.sentences(t)).as(key + ": " + t).isLessThanOrEqualTo(Prompts.MAX_SENTENCES);
+            assertThat(t.length()).as(key).isLessThanOrEqualTo(Prompts.MAX_CHARS);
         }
     }
 

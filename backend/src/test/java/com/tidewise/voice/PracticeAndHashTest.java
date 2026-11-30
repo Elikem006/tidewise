@@ -203,4 +203,15 @@ class PracticeAndHashTest {
     void theHeroAlreadyChoseSoTheStageDemoHasNoPractice() throws Exception {
         assertThat(call(HERO_PHONE).get("state").asText()).isEqualTo("MAIN_MENU");
     }
+
+    @Test
+    void theDemoConsoleCanGiveAnyTesterAFreshFirstCall() throws Exception {
+        JsonNode r = post_("/api/demo/wallets/" + HERO_PHONE + "/first-call", null);
+        assertThat(r.get("ok").asBoolean()).isTrue();
+        JsonNode s = call(HERO_PHONE);
+        assertThat(s.get("state").asText()).isEqualTo("LANGUAGE_FIRST");
+        assertThat(press(s, "1").get("state").asText()).isEqualTo("PRACTICE_OFFER");
+        assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("280");   // money untouched
+        mvc.perform(post("/api/demo/wallets/0249999999/first-call")).andExpect(status().isNotFound());
+    }
 }
