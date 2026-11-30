@@ -76,6 +76,13 @@ public class Prompts {
             Map.entry("common.invalid", "Sorry, that key is not on the menu."),
             Map.entry("common.timeout_goodbye", "We did not hear anything. Goodbye."),
             Map.entry("common.error", "Sorry, something went wrong. Please try again later."),
+            // Money received: the alert call, and the start of her next call if she missed it.
+            Map.entry("receive.intro", "This is TideWise."),
+            Map.entry("receive.say", "{name} sent you {amount}."),
+            Map.entry("receive.more", "You also have {more}. Press 9 on the main menu to hear them."),
+            Map.entry("receive.menu", "Press 1 for the main menu, or hash to end the call."),
+            Map.entry("receive.missed", "While you were away, {name} sent you {amount}."),
+            Map.entry("help.receive", "Press star to hear this again, 1 for the main menu, or hash to end the call."),
             // Keypad practice, first call only, after the language. Recorded by native speakers like every prompt.
             Map.entry("practice.offer", "To practise the keypad first, press any key. To skip, just wait."),
             Map.entry("practice.intro", "Practice only, no money moves. Never type your PIN here."),

@@ -16,6 +16,8 @@ public interface WalletTxRepository extends JpaRepository<WalletTx, Long> {
 
     boolean existsByReceipt(String receipt);
 
+    List<WalletTx> findByWalletIdAndTypeAndAnnouncedFalseOrderByIdAsc(Long walletId, WalletTx.Type type);
+
     @Query("select coalesce(sum(t.amount), 0) from WalletTx t "
             + "where t.wallet.id = :walletId and t.type in :types and t.createdAt >= :since")
     BigDecimal sumSince(@Param("walletId") Long walletId, @Param("types") Collection<WalletTx.Type> types,

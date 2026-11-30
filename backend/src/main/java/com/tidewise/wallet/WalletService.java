@@ -9,6 +9,7 @@ import com.tidewise.domain.Language;
 import com.tidewise.service.Names;
 import com.tidewise.sms.SmsService;
 import com.tidewise.sms.SmsTemplates;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -67,6 +68,9 @@ public class WalletService {
     /** A held send she cancelled. */
     public record Cancelled(BigDecimal amount, String toName, BigDecimal balanceAfter) {}
 
+    /** Money she received but hasn't heard about yet: who sent how much. */
+    public record ReceivedView(Long txId, BigDecimal amount, String fromName, Instant at) {}
+
     public record TxView(String type, BigDecimal amount, String counterparty, BigDecimal balanceAfter,
                          Instant at, String receipt) {}
 
@@ -84,10 +88,11 @@ public class WalletService {
     private final SmsTemplates templates;
     private final WalletProperties props;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public WalletService(WalletRepository wallets, WalletTxRepository txs, PendingTransferRepository transfers,
                          AgentRepository agents, PinGuard pins, SmsService sms, SmsTemplates templates,
-                         WalletProperties props, Clock clock) {
+                         WalletProperties props, Clock clock, ApplicationEventPublisher events) {
         this.wallets = wallets;
         this.txs = txs;
         this.transfers = transfers;
@@ -97,6 +102,7 @@ public class WalletService {
         this.templates = templates;
         this.props = props;
         this.clock = clock;
+        this.events = events;
     }
 
     // ── Reads ──────────────────────────────────────────────────────────
@@ -138,6 +144,23 @@ public class WalletService {
             case RELEASED -> "SEND_OUT";
             case CANCELLED -> "SEND_CANCELLED";
         };
+    }
+
+    /** Money she received but hasn't heard about yet, oldest first. */
+    @Transactional(readOnly = true)
+    public List<ReceivedView> unheard(String phone) {
+        Wallet w = load(phone);
+        return txs.findByWalletIdAndTypeAndAnnouncedFalseOrderByIdAsc(w.getId(), WalletTx.Type.SEND_IN).stream()
+                .map(t -> new ReceivedView(t.getId(), Money.of(t.getAmount()),
+                        t.getCounterpartyFullName() != null ? t.getCounterpartyFullName() : t.getCounterpartyName(),
+                        t.getCreatedAt()))
+                .toList();
+    }
+
+    /** Her voice alert for these payments has been spoken. */
+    @Transactional
+    public void markHeard(List<Long> txIds) {
+        txs.findAllById(txIds).forEach(t -> t.setAnnounced(true));
     }
 
     /** Sends she has waiting, oldest first. */
@@ -204,7 +227,32 @@ public class WalletService {
 
         Outcome refused = checkPin(src, pin, amt, toLabel);
         if (refused != null) return refused;
-        refused = checkFundsAndLimit(src, amt, toLabel);
+        return completeSend(src, dst, amt, toLabel);
+    }
+
+    /**
+     * DEMO ONLY (the controller refuses unless demo mode is on): a sample payment as if the sender had confirmed it
+     * on their own phone, so the stage can show the receiver's voice alert. Skips the sender's PIN, nothing else:
+     * funds, the daily limit and cooling-off all still apply.
+     */
+    @Transactional
+    public Outcome demoSend(String fromPhone, String toPhone, BigDecimal amount) {
+        BigDecimal amt = validAmount(amount);
+        Long fromId = idOf(fromPhone);
+        Long toId = idOf(toPhone);
+        if (fromId.equals(toId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "SEND_TO_SELF", "You cannot send money to your own number.");
+        }
+        Wallet first = wallets.lockById(Math.min(fromId, toId)).orElseThrow();
+        Wallet second = wallets.lockById(Math.max(fromId, toId)).orElseThrow();
+        Wallet src = first.getId().equals(fromId) ? first : second;
+        Wallet dst = src == first ? second : first;
+        return completeSend(src, dst, amt, label(dst));
+    }
+
+    /** After the PIN: funds and limit, then either the cooling-off hold or the money moves now. */
+    private Outcome completeSend(Wallet src, Wallet dst, BigDecimal amt, String toLabel) {
+        Outcome refused = checkFundsAndLimit(src, amt, toLabel);
         if (refused != null) return refused;
 
         if (amt.compareTo(props.coolingOffThreshold()) > 0) return hold(src, dst, amt, toLabel);
@@ -215,7 +263,7 @@ public class WalletService {
         src.setBalance(Money.of(src.getBalance().subtract(amt)));
         dst.setBalance(Money.of(dst.getBalance().add(amt)));
         record(src, WalletTx.Type.SEND_OUT, amt, toLabel, dst.getPhone(), null, ref, now);
-        record(dst, WalletTx.Type.SEND_IN, amt, fromLabel, src.getPhone(), null, ref, now);
+        received(record(dst, WalletTx.Type.SEND_IN, amt, fromLabel, src.getPhone(), null, ref, now), src.getName());
 
         sms.queue(src.getPhone(), "WALLET_SENT",
                 templates.walletSent(src.getLanguage(), amt, toLabel, now, src.getBalance(), ref));
@@ -243,6 +291,7 @@ public class WalletService {
         p.setToName(dst.getName());
         p.setToLabel(toLabel);
         p.setFromLabel(label(src));
+        p.setFromName(src.getName());
         p.setAmount(amt);
         p.setCreatedAt(now);
         p.setReleaseAt(now.plus(props.coolingOff()));
@@ -267,8 +316,10 @@ public class WalletService {
         Wallet dst = wallets.lockById(idOf(p.getToPhone())).orElseThrow();
         Instant now = clock.instant();
         dst.setBalance(Money.of(dst.getBalance().add(p.getAmount())));
-        record(dst, WalletTx.Type.SEND_IN, p.getAmount(), p.getFromLabel(), p.getFromPhone(), null, p.getReceipt(), now)
-                .setTransferId(p.getId());
+        WalletTx in = record(dst, WalletTx.Type.SEND_IN, p.getAmount(), p.getFromLabel(), p.getFromPhone(), null,
+                p.getReceipt(), now);
+        in.setTransferId(p.getId());
+        received(in, p.getFromName() != null ? p.getFromName() : p.getFromLabel());
         p.setStatus(PendingTransfer.Status.RELEASED);
         p.setDecidedAt(now);
 
@@ -383,6 +434,13 @@ public class WalletService {
         t.setReceipt(ref);
         t.setCreatedAt(at);
         return txs.save(t);
+    }
+
+    /** A SEND_IN row: not heard yet, and her phone should ring once this commits. */
+    private void received(WalletTx in, String fromName) {
+        in.setCounterpartyFullName(fromName);
+        in.setAnnounced(false);
+        events.publishEvent(new MoneyReceivedEvent(in.getWallet().getPhone(), in.getId()));
     }
 
     private String newReceipt() {

@@ -9,7 +9,7 @@ import java.time.Instant;
  */
 final class Call {
 
-    enum IncomingReason { CALLBACK, CASHOUT_APPROVAL }
+    enum IncomingReason { CALLBACK, CASHOUT_APPROVAL, RECEIVED }
 
     final String id;
     /** E.164 */

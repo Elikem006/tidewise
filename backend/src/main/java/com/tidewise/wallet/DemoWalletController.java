@@ -51,6 +51,20 @@ public class DemoWalletController {
         return Map.of("ok", true);
     }
 
+    public record DemoTransferBody(String fromPhone, String toPhone, java.math.BigDecimal amount) {}
+
+    /**
+     * SIMULATED: a sample payment as if the sender had confirmed it on their own phone (e.g. Rabi sends Zuweira 20),
+     * so the stage can show the receiver's phone ringing with "Rabi Abdulai sent you 20 cedis". Demo mode only.
+     * Skips the sender's PIN; funds, the daily limit and cooling-off still apply.
+     */
+    @PostMapping("/api/demo/transfers")
+    public Map<String, Object> demoTransfer(@org.springframework.web.bind.annotation.RequestBody DemoTransferBody body) {
+        requireDemo();
+        WalletService.Outcome o = wallets.demoSend(body.fromPhone(), body.toPhone(), body.amount());
+        return Map.of("status", o.status().name(), "held", o.held(), "simulated", true);
+    }
+
     /** Releases her held sends now, so the stage doesn't wait out the cooling-off time. */
     @PostMapping("/api/demo/wallets/{phone}/release-held")
     public Map<String, Object> releaseHeld(@PathVariable String phone) {

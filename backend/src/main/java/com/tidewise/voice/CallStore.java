@@ -38,13 +38,15 @@ class CallStore {
     }
 
     /**
-     * Rings her phone. A callback while one is already ringing returns that call instead of ringing twice;
-     * a cash-out approval replaces a ringing callback (the agent is waiting).
+     * Rings her phone. One ring at a time, by priority: a cash-out approval (an agent is waiting) beats a
+     * money-received alert, which beats a free callback. A ring that doesn't win returns the one already ringing.
      */
     synchronized Call ring(String phone, Call.IncomingReason reason, Long cashoutId) {
         Optional<Call> existing = incoming(phone);
         if (existing.isPresent()) {
-            if (reason == Call.IncomingReason.CALLBACK) return existing.get();
+            boolean wins = reason == Call.IncomingReason.CASHOUT_APPROVAL
+                    || priority(reason) > priority(existing.get().incomingReason);
+            if (!wins) return existing.get();
             existing.get().ended = true;
             ringing.remove(phone);
         }
@@ -55,6 +57,27 @@ class CallStore {
         c.ringExpiresAt = clock.instant().plus(RING_TTL);
         ringing.put(phone, c.id);
         return c;
+    }
+
+    private static int priority(Call.IncomingReason r) {
+        return switch (r) {
+            case CALLBACK -> 0;
+            case RECEIVED -> 1;
+            case CASHOUT_APPROVAL -> 2;
+        };
+    }
+
+    /** Is she on a call right now (answered, not ended, active in the last 2 minutes)? */
+    boolean onCall(String phone) {
+        Instant recent = clock.instant().minus(Duration.ofMinutes(2));
+        return calls.values().stream().anyMatch(c -> c.phone.equals(phone) && !c.ended
+                && c.state != CallState.RINGING && c.lastActivity.isAfter(recent));
+    }
+
+    /** Tests only: forget every call and ring. */
+    void clearAll() {
+        calls.clear();
+        ringing.clear();
     }
 
     /** The call ringing on this phone, if any and not expired. */

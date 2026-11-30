@@ -57,6 +57,15 @@ public class WalletTx {
     /** The {@link PendingTransfer} for SEND_HELD, SEND_REFUND and a released SEND_IN. */
     private Long transferId;
 
+    /** SEND_IN: the sender's full name, as her voice alert says it ("Zuweira Abdulai sent you 30 cedis"). */
+    private String counterpartyFullName;
+
+    /**
+     * SEND_IN: false until her voice alert has been spoken (on the alert call, or at the start of her next call).
+     * Null on older rows means already heard.
+     */
+    private Boolean announced;
+
     /** Short code read off the SMS receipt, e.g. TW7K3P9. Both sides of a send share one code. */
     @Column(nullable = false, length = 12)
     private String receipt;

@@ -46,6 +46,9 @@ public class PendingTransfer {
     @Column(nullable = false)
     private String fromLabel;
 
+    /** Sender's full name, for the receiver's voice alert. Null on older rows (the label is used instead). */
+    private String fromName;
+
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal amount;
 

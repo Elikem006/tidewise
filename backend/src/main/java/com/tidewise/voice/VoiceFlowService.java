@@ -5,11 +5,14 @@ import com.tidewise.common.ApiException;
 import com.tidewise.common.Money;
 import com.tidewise.common.PhoneNumbers;
 import com.tidewise.domain.Language;
+import com.tidewise.wallet.MoneyReceivedEvent;
 import com.tidewise.wallet.PinGuard;
 import com.tidewise.wallet.WalletProperties;
 import com.tidewise.wallet.WalletService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -45,7 +48,9 @@ public class VoiceFlowService {
     /** One-key menus, where 0 means help. */
     private static final Set<CallState> MENUS = Set.of(CallState.MAIN_MENU, CallState.BALANCE, CallState.HISTORY,
             CallState.LANGUAGE, CallState.LANGUAGE_FIRST, CallState.SEND_READBACK, CallState.SEND_HELD,
-            CallState.CASHOUT_READBACK);
+            CallState.CASHOUT_READBACK, CallState.RECEIVE_ALERT);
+    /** Alerts read out one by one; any more are summed up ("You also have 2 more payments"). */
+    private static final int ALERTS_READ = 3;
 
     private final CallStore calls;
     private final Prompts prompts;
@@ -88,6 +93,17 @@ public class VoiceFlowService {
         return calls.ring(PhoneNumbers.normalize(phone), Call.IncomingReason.CASHOUT_APPROVAL, cashoutId).id;
     }
 
+    /**
+     * Money landed in her wallet and the payment has committed: ring her so she hears who sent how much
+     * (FIN-B: every confirmation is spoken). If she's on a call right now, no ring: she hears it at the start of
+     * her next call. A payment that rolled back never gets here.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onMoneyReceived(MoneyReceivedEvent e) {
+        if (calls.onCall(e.toPhone())) return;
+        calls.ring(e.toPhone(), Call.IncomingReason.RECEIVED, null);
+    }
+
     public record Incoming(boolean ringing, String callId, String reason) {}
 
     /** The browser phone polls this to know when to ring. */
@@ -110,6 +126,10 @@ public class VoiceFlowService {
                 // The agent is waiting: go straight to the read-back, in her saved language.
                 c.lang = wallets.find(c.phone).map(WalletService.WalletView::lang).orElse("en");
                 return sent(c, cashoutReadback(c));
+            }
+            if (c.incomingReason == Call.IncomingReason.RECEIVED) {
+                c.lang = wallets.find(c.phone).map(WalletService.WalletView::lang).orElse("en");
+                return sent(c, receiveAlert(c));
             }
             return sent(c, welcome(c));
         }
@@ -223,6 +243,7 @@ public class VoiceFlowService {
             case SEND_AMOUNT -> sendAmount(c, keys);
             case SEND_READBACK -> sendReadbackKey(c, keys);
             case SEND_HELD -> heldKey(c, keys);
+            case RECEIVE_ALERT -> receiveKey(c, keys);
             case CASHOUT_READBACK -> cashoutReadbackKey(c, keys);
             case PIN -> switch (c.pinFor) {
                 case CASHOUT -> cashoutPin(c, keys);
@@ -256,6 +277,7 @@ public class VoiceFlowService {
         if (keysHint) lead.add(prompts.say("main.keys"));
         wallets.held(c.phone).stream().findFirst().ifPresent(h -> lead.add(prompts.say("main.pending",
                 Map.of("amount", Prompts.amount(h.amount()), "name", h.toName()))));
+        lead.addAll(receivedSays(c, "receive.missed"));
         return mainMenu(c, lead);
     }
 
@@ -449,6 +471,46 @@ public class VoiceFlowService {
                 List.of(prompts.say("pin.wrong", Map.of("tries", tries(attemptsLeft)))));
     }
 
+    // ── Money received ─────────────────────────────────────────────────
+
+    /** "This is TideWise. Rabi Abdulai sent you 20 cedis. Press 1 for the main menu, or hash to end the call." */
+    private Step receiveAlert(Call c) {
+        List<Step.Say> news = receivedSays(c, "receive.say");
+        if (news.isEmpty()) return welcome(c);   // already heard (e.g. on another call): a normal call
+        List<Step.Say> say = new ArrayList<>();
+        say.add(prompts.say("receive.intro"));
+        say.addAll(news);
+        say.add(prompts.say("receive.menu"));
+        return step(c, CallState.RECEIVE_ALERT, say, Step.Input.menu());
+    }
+
+    private Step receiveKey(Call c, String k) {
+        return switch (k) {
+            case "1" -> mainMenu(c, List.of());
+            case "#" -> goodbye(c, "main.goodbye");
+            default -> invalid(c);
+        };
+    }
+
+    /**
+     * Who sent how much, for every payment she hasn't heard about yet, then marks them heard. Never her balance:
+     * whoever answers her phone hears only this, and the balance stays behind her PIN.
+     */
+    private List<Step.Say> receivedSays(Call c, String key) {
+        List<WalletService.ReceivedView> unheard = wallets.unheard(c.phone);
+        if (unheard.isEmpty()) return List.of();
+        List<Step.Say> say = new ArrayList<>();
+        for (WalletService.ReceivedView r : unheard.subList(0, Math.min(ALERTS_READ, unheard.size()))) {
+            say.add(prompts.say(key, Map.of("name", r.fromName(), "amount", Prompts.amount(r.amount()))));
+        }
+        int more = unheard.size() - ALERTS_READ;
+        if (more > 0) {
+            say.add(prompts.say("receive.more", Map.of("more", more == 1 ? "1 more payment" : more + " more payments")));
+        }
+        wallets.markHeard(unheard.stream().map(WalletService.ReceivedView::txId).toList());
+        return say;
+    }
+
     // ── Agent cash-out, approved on her own phone ─────────────────────
 
     private Step cashoutReadback(Call c) {
@@ -611,6 +673,7 @@ public class VoiceFlowService {
             case LANGUAGE, LANGUAGE_FIRST -> "help.language";
             case CASHOUT_READBACK -> "help.cashout";
             case SEND_HELD -> "help.held";
+            case RECEIVE_ALERT -> "help.receive";
             default -> "help.main";
         };
     }
