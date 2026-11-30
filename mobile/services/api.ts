@@ -89,6 +89,8 @@ export const api = {
     call(() => http.post<RecordResult>('/contributions', body)),
 
   contribution: (id: number) => call(() => http.get<ContributionView>(`/contributions/${id}`)),
+  /** Today's payments recorded by this collector. */
+  todaysContributions: () => call(() => http.get<ContributionView[]>('/contributions')),
   receipt: (id: number) => call(() => http.get<RecordResult>(`/contributions/${id}/receipt`)),
 
   payout: (traderId: number, method: Method) =>

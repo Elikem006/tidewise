@@ -17,9 +17,10 @@ public final class Views {
 
     public record AuthResponse(String token, long expiresInSeconds, CollectorView collector) {}
 
+    /** payoutStatus: PENDING / COMPLETED / FAILED once a payout exists for this cycle; null otherwise. */
     public record CycleView(Long id, LocalDate startDate, LocalDate endDate, String status,
                             BigDecimal totalSaved, long daysSaved, BigDecimal fee, BigDecimal payoutAmount,
-                            int daysLeft) {}
+                            int daysLeft, String payoutStatus) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ContributionView(Long id, Long traderId, String traderName, BigDecimal amount, String method,

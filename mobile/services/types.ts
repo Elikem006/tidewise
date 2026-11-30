@@ -31,6 +31,8 @@ export interface CycleView {
   fee: number;
   payoutAmount: number;
   daysLeft: number;
+  /** Set once a payout exists for this cycle. PENDING = MoMo payout sent, waiting for MTN. */
+  payoutStatus?: TxStatus | null;
 }
 
 export interface ContributionView {

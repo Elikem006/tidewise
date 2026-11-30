@@ -98,6 +98,7 @@ export default function TraderScreen() {
   const cycle = s.currentCycle;
   const payoutCycle = due ?? cycle;
   const early = !due;
+  const payoutPending = due?.payoutStatus === 'PENDING';
   const canPayOut = !!payoutCycle && payoutCycle.totalSaved > 0;
 
   // The confirm step appears right where she tapped "Pay out", not further down the page.
@@ -190,12 +191,25 @@ export default function TraderScreen() {
         />
 
         {/* Payout due: make it impossible to miss */}
-        {due && !confirming ? (
+        {due && payoutPending ? (
+          // The server says a MoMo payout for this cycle is already on its way: never offer "Pay out" again.
+          <Card tone="gold" style={{ gap: space.md }}>
+            <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
+              <Ionicons name="time" size={28} color={colors.ink} />
+              <Text style={[type.heading, { flex: 1 }]}>MoMo payout on its way</Text>
+            </View>
+            <Text style={type.body}>
+              {ghs(due.payoutAmount)} was sent to {first}'s MoMo. Waiting for MTN to confirm. She gets an SMS when it lands.
+            </Text>
+            <Button title="Check again" variant="outline" size="secondary" onPress={() => load()} />
+          </Card>
+        ) : due && !confirming ? (
           <Card tone="gold" style={{ gap: space.md }}>
             <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
               <Ionicons name="wallet" size={28} color={colors.ink} />
               <Text style={[type.heading, { flex: 1 }]}>Cycle finished. Time to pay {first}.</Text>
             </View>
+            {due.payoutStatus === 'FAILED' ? <Banner tone="warning" message="The last MoMo payout failed. You can try again or pay in cash." /> : null}
             <CycleNumbers c={due} />
             <Button title={`Pay out ${ghs(due.payoutAmount)}`} variant="gold" onPress={() => setConfirming(true)} />
           </Card>
