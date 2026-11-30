@@ -2,6 +2,7 @@ package com.tidewise.voice;
 
 import com.tidewise.agent.CashoutService;
 import com.tidewise.common.ApiException;
+import com.tidewise.common.RateLimiter;
 import com.tidewise.common.Money;
 import com.tidewise.common.PhoneNumbers;
 import com.tidewise.domain.Language;
@@ -61,10 +62,15 @@ public class VoiceFlowService {
     private final CashNotes cashNotes;
     private final long lockMinutes;
     private final java.time.Duration coolingOff;
+    private final RateLimiter limiter;
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(VoiceFlowService.class);
+    /** Free callbacks per phone per 10 minutes: nobody can make her phone ring over and over (or run up AT costs). */
+    static final int FLASHES = 5;
 
     public VoiceFlowService(CallStore calls, Prompts prompts, WalletService wallets, CashoutService cashouts,
-                            WalletProperties walletProps, CashNotes cashNotes) {
+                            WalletProperties walletProps, CashNotes cashNotes, RateLimiter limiter) {
         this.cashNotes = cashNotes;
+        this.limiter = limiter;
         this.calls = calls;
         this.prompts = prompts;
         this.wallets = wallets;
@@ -89,12 +95,19 @@ public class VoiceFlowService {
         String e164 = PhoneNumbers.normalize(phone);
         wallets.find(e164).orElseThrow(() ->
                 new ApiException(HttpStatus.NOT_FOUND, "WALLET_NOT_FOUND", "No TideWise wallet for this number."));
+        if (!limiter.allow("flash:" + e164, FLASHES, java.time.Duration.ofMinutes(10).toMillis())) {
+            throw ApiException.tooMany("Too many callbacks for this number. Try again in a few minutes.");
+        }
         calls.ring(e164, Call.IncomingReason.CALLBACK, null);
     }
 
     /** An agent asked for a cash-out: ring her phone so she can approve it there. Returns the call id. */
     public String ringForCashout(String phone, Long cashoutId) {
-        return calls.ring(PhoneNumbers.normalize(phone), Call.IncomingReason.CASHOUT_APPROVAL, cashoutId).id;
+        String e164 = PhoneNumbers.normalize(phone);
+        // A newer cash-out ring replaces an older one: refuse the old request so its agent isn't left waiting.
+        calls.incoming(e164).filter(old -> old.incomingReason == Call.IncomingReason.CASHOUT_APPROVAL
+                && old.cashoutId != null && !old.cashoutId.equals(cashoutId)).ifPresent(this::refusePendingCashout);
+        return calls.ring(e164, Call.IncomingReason.CASHOUT_APPROVAL, cashoutId).id;
     }
 
     /**
@@ -175,7 +188,27 @@ public class VoiceFlowService {
             c.strayHash = autoSent(c, k);
             if (k.equals("*")) return sent(c, repeat(c));
             if (k.equals("0") && MENUS.contains(c.state)) return sent(c, help(c));
-            return sent(c, handle(c, k));
+            return sent(c, safely(c, () -> handle(c, k)));
+        }
+    }
+
+    /**
+     * An unexpected error (a database lock timeout, a bug) must not reach her as an HTTP 500 and silence: she hears
+     * "Sorry, something went wrong" and gets the menu (on a cash-out call, the request is refused and the call ends).
+     * Any payment in progress has already rolled back. Deliberate errors (call ended, stale step) pass through.
+     */
+    private Step safely(Call c, java.util.function.Supplier<Step> work) {
+        try {
+            return work.get();
+        } catch (ApiException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            log.error("Voice step failed in state {} (call {})", c.state, c.id, e);   // never the keys: they may be a PIN
+            if (c.cashoutId != null) {
+                refusePendingCashout(c);
+                return goodbye(c, "common.error");
+            }
+            return mainMenu(c, List.of(prompts.say("common.error")));
         }
     }
 
@@ -299,16 +332,20 @@ public class VoiceFlowService {
     private Step greeted(Call c, String firstName, boolean keysHint) {
         List<Step.Say> lead = new ArrayList<>(List.of(prompts.say("main.welcome", Map.of("name", firstName))));
         if (keysHint) lead.add(prompts.say("main.keys"));
-        wallets.held(c.phone).stream().findFirst().ifPresent(h -> lead.add(prompts.say("main.pending",
-                Map.of("amount", Prompts.amount(h.amount()), "name", h.toName()))));
-        lead.addAll(receivedSays(c, "receive.missed"));
+        // Who sent her money, or who her waiting send is for, is private: anyone can dial in with her number.
+        // Before the PIN, say only that there is news; the details come with her balance (or history).
+        if (!c.pinVerified && (!wallets.unheard(c.phone).isEmpty() || !wallets.held(c.phone).isEmpty())) {
+            lead.add(prompts.say("main.news"));
+        }
         return mainMenu(c, lead);
     }
 
     /** The main menu, after any lead-in (welcome, a receipt, an error). */
     private Step mainMenu(Call c, List<Step.Say> leadIn) {
         c.clearSend();
-        Step core = step(c, CallState.MAIN_MENU, List.of(prompts.say("main.menu")), Step.Input.menu());
+        List<Step.Say> say = new ArrayList<>(List.of(prompts.say("main.menu")));
+        if (!wallets.held(c.phone).isEmpty()) say.add(prompts.say("main.cancel_held"));
+        Step core = step(c, CallState.MAIN_MENU, say, Step.Input.menu());
         return withLeadIn(core, leadIn);
     }
 
@@ -344,7 +381,8 @@ public class VoiceFlowService {
         return switch (check.result()) {
             case OK -> {
                 c.pinVerified = true;
-                yield c.viewTarget == CallState.HISTORY ? history(c) : balance(c);
+                Step view = c.viewTarget == CallState.HISTORY ? history(c) : balance(c);
+                yield withLeadIn(view, receivedSays(c, "receive.missed"));   // "While you were away, Rabi sent you 20 cedis."
             }
             case WRONG -> withLeadIn(step(c, CallState.PIN, List.of(prompts.say("pin.enter_view")), Step.Input.pin()),
                     List.of(prompts.say("pin.wrong", Map.of("tries", tries(check.attemptsLeft())))));
@@ -582,7 +620,8 @@ public class VoiceFlowService {
         CashoutService.Approval a;
         try {
             a = cashouts.approve(c.cashoutId, pin);
-        } catch (ApiException e) {
+        } catch (RuntimeException e) {
+            refusePendingCashout(c);   // the agent sees REFUSED at once, not a request stuck "waiting"
             return goodbye(c, "common.error");
         }
         if (a.outcome() == null) return goodbye(c, "cashout.expired");
@@ -745,6 +784,7 @@ public class VoiceFlowService {
 
     /** A step she can hear again with * or after a silence. */
     private Step step(Call c, CallState state, List<Step.Say> say, Step.Input input) {
+        if (c.state != state) c.timeouts = 0;   // e.g. silence skipped practice: the menu gets its own full ladder
         c.state = state;
         c.wrongKeys = 0;
         Step s = new Step(c.id, state.name(), c.lang, List.copyOf(say), input, false);

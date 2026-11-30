@@ -66,7 +66,8 @@ public class WalletDemoSeeder implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (props.seed() == null || !props.seed().enabled()) return;
+        // Sample wallets all have PIN 1234: only ever create them in demo mode.
+        if (props.seed() == null || !props.seed().enabled() || props.demo() == null || !props.demo().enabled()) return;
         seed();
     }
 

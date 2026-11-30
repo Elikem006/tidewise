@@ -130,16 +130,31 @@ class ReceiveAlertTest {
     }
 
     @Test
+    void someoneDiallingWithHerNumberCannotUseUpHerAlerts() throws Exception {
+        walletService.send(HERO_PHONE, HELPER_PHONE, THIRTY, "1234");
+        hangup(json.readTree("{\"callId\":\"" + incoming(HELPER_PHONE).get("callId").asText() + "\"}"));
+        for (int i = 0; i < 3; i++) hangup(call(HELPER_PHONE));   // dialled in without her PIN, three times
+        assertThat(walletService.unheard(HELPER_PHONE)).hasSize(1);   // still waiting for her
+    }
+
+    @Test
     void aMissedAlertIsReadAtTheStartOfHerNextCallOnce() throws Exception {
         walletService.send(HERO_PHONE, HELPER_PHONE, THIRTY, "1234");
         String callId = incoming(HELPER_PHONE).get("callId").asText();
         http(post("/api/voice/calls/" + callId + "/hangup"), 200);   // she declined it
 
         JsonNode s = call(HELPER_PHONE);
-        assertThat(keys(s)).containsExactly("main.welcome", "main.keys", "receive.missed", "main.menu");
-        assertThat(text(s)).contains("While you were away, Zuweira Abdulai sent you 30 cedis.");
+        // Anyone can dial in with her number: before the PIN, only that there is news
+        assertThat(keys(s)).containsExactly("main.welcome", "main.keys", "main.news", "main.menu");
+        assertThat(text(s)).doesNotContain("Zuweira").doesNotContain("30 cedis");
+        // After her PIN: who sent how much, then her balance
+        JsonNode bal = press(press(s, "1"), "1234");
+        assertThat(keys(bal)).containsExactly("receive.missed", "balance.say");
+        assertThat(text(bal)).startsWith("While you were away, Zuweira Abdulai sent you 30 cedis. Your balance is 90 cedis.");
         hangup(s);
-        assertThat(keys(call(HELPER_PHONE))).doesNotContain("receive.missed");
+        JsonNode next = call(HELPER_PHONE);
+        assertThat(keys(next)).doesNotContain("main.news");
+        assertThat(keys(press(press(next, "1"), "1234"))).doesNotContain("receive.missed");
     }
 
     @Test
@@ -196,7 +211,7 @@ class ReceiveAlertTest {
         walletService.send(HERO_PHONE, HELPER_PHONE, THIRTY, "1234");
         assertThat(incoming(HELPER_PHONE).get("ringing").asBoolean()).isFalse();
         hangup(onCall);
-        assertThat(keys(call(HELPER_PHONE))).contains("receive.missed");
+        assertThat(keys(call(HELPER_PHONE))).contains("main.news");
     }
 
     @Test
