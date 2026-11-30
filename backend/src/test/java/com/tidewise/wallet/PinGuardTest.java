@@ -16,7 +16,8 @@ class PinGuardTest {
     final AtomicLong now = new AtomicLong(1_000_000L);
     final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(4);
     final PinGuard guard = new PinGuard(new RateLimiter(now::get), encoder,
-            new WalletProperties(new BigDecimal("500"), new BigDecimal("200"), 3, Duration.ofMinutes(15), "1234"));
+            new WalletProperties(new BigDecimal("500"), new BigDecimal("200"), 3, Duration.ofMinutes(15), "1234",
+                    new BigDecimal("200"), Duration.ofMinutes(2)));
 
     Wallet wallet() {
         Wallet w = new Wallet();

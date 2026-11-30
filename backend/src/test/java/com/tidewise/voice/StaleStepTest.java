@@ -30,12 +30,14 @@ class StaleStepTest {
     @Autowired WalletDemoSeeder seeder;
     @Autowired WalletRepository wallets;
     @Autowired WalletTxRepository txs;
+    @Autowired PendingTransferRepository transfers;
     @Autowired AgentRepository agents;
     @Autowired PinGuard pins;
     @Autowired WalletService walletService;
 
     @BeforeEach
     void freshSampleData() {
+        transfers.deleteAll();
         txs.deleteAll();
         wallets.deleteAll();
         agents.deleteAll();

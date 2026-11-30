@@ -20,4 +20,11 @@ public interface WalletTxRepository extends JpaRepository<WalletTx, Long> {
             + "where t.wallet.id = :walletId and t.type in :types and t.createdAt >= :since")
     BigDecimal sumSince(@Param("walletId") Long walletId, @Param("types") Collection<WalletTx.Type> types,
                         @Param("since") Instant since);
+
+    /** Held sends since a time that were not cancelled: they count against the daily limit. */
+    @Query("select coalesce(sum(t.amount), 0) from WalletTx t, PendingTransfer p "
+            + "where t.transferId = p.id and t.wallet.id = :walletId "
+            + "and t.type = com.tidewise.wallet.WalletTx.Type.SEND_HELD "
+            + "and p.status <> com.tidewise.wallet.PendingTransfer.Status.CANCELLED and t.createdAt >= :since")
+    BigDecimal sumHeldSince(@Param("walletId") Long walletId, @Param("since") Instant since);
 }

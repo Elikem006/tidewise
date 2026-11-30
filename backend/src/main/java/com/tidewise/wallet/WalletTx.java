@@ -24,7 +24,11 @@ public class WalletTx {
         DEPOSIT,
         SEND_OUT,
         SEND_IN,
-        CASHOUT
+        CASHOUT,
+        /** A large send in its cooling-off wait: already off her balance, not yet with the receiver. */
+        SEND_HELD,
+        /** A held send she cancelled: the money back on her balance. */
+        SEND_REFUND
     }
 
     @Id
@@ -50,6 +54,8 @@ public class WalletTx {
     private String counterpartyName;
     private String counterpartyPhone;
     private Long agentId;
+    /** The {@link PendingTransfer} for SEND_HELD, SEND_REFUND and a released SEND_IN. */
+    private Long transferId;
 
     /** Short code read off the SMS receipt, e.g. TW7K3P9. Both sides of a send share one code. */
     @Column(nullable = false, length = 12)

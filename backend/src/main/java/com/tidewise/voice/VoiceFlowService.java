@@ -44,13 +44,15 @@ public class VoiceFlowService {
 
     /** One-key menus, where 0 means help. */
     private static final Set<CallState> MENUS = Set.of(CallState.MAIN_MENU, CallState.BALANCE, CallState.HISTORY,
-            CallState.LANGUAGE, CallState.LANGUAGE_FIRST, CallState.SEND_READBACK, CallState.CASHOUT_READBACK);
+            CallState.LANGUAGE, CallState.LANGUAGE_FIRST, CallState.SEND_READBACK, CallState.SEND_HELD,
+            CallState.CASHOUT_READBACK);
 
     private final CallStore calls;
     private final Prompts prompts;
     private final WalletService wallets;
     private final CashoutService cashouts;
     private final long lockMinutes;
+    private final java.time.Duration coolingOff;
 
     public VoiceFlowService(CallStore calls, Prompts prompts, WalletService wallets, CashoutService cashouts,
                             WalletProperties walletProps) {
@@ -59,6 +61,7 @@ public class VoiceFlowService {
         this.wallets = wallets;
         this.cashouts = cashouts;
         this.lockMinutes = walletProps.pinLock().toMinutes();
+        this.coolingOff = walletProps.coolingOff();
     }
 
     // ── Entry points ───────────────────────────────────────────────────
@@ -191,6 +194,7 @@ public class VoiceFlowService {
             case SEND_NUMBER -> sendNumber(c, keys);
             case SEND_AMOUNT -> sendAmount(c, keys);
             case SEND_READBACK -> sendReadbackKey(c, keys);
+            case SEND_HELD -> heldKey(c, keys);
             case CASHOUT_READBACK -> cashoutReadbackKey(c, keys);
             case PIN -> switch (c.pinFor) {
                 case CASHOUT -> cashoutPin(c, keys);
@@ -215,7 +219,11 @@ public class VoiceFlowService {
 
     /** "Welcome, Zuweira. Press star to repeat..." then the main menu. The key hint is said once per call. */
     private Step greeted(Call c, String firstName) {
-        return mainMenu(c, List.of(prompts.say("main.welcome", Map.of("name", firstName)), prompts.say("main.keys")));
+        List<Step.Say> lead = new ArrayList<>(List.of(prompts.say("main.welcome", Map.of("name", firstName)),
+                prompts.say("main.keys")));
+        wallets.held(c.phone).stream().findFirst().ifPresent(h -> lead.add(prompts.say("main.pending",
+                Map.of("amount", Prompts.amount(h.amount()), "name", h.toName()))));
+        return mainMenu(c, lead);
     }
 
     /** The main menu, after any lead-in (welcome, a receipt, an error). */
@@ -231,6 +239,10 @@ public class VoiceFlowService {
             case "2" -> step(c, CallState.SEND_NUMBER, List.of(prompts.say("send.enter_number")), Step.Input.phoneNumber());
             case "3" -> step(c, CallState.LANGUAGE, List.of(prompts.say("lang.menu")), Step.Input.menu());
             case "9" -> viewAfterPin(c, CallState.HISTORY);
+            case "4" -> {
+                List<WalletService.HeldView> held = wallets.held(c.phone);
+                yield held.isEmpty() ? invalid(c) : cancelHeld(c, held.get(0).id());
+            }
             case "#" -> mainMenu(c, List.of());
             default -> invalid(c);
         };
@@ -263,7 +275,12 @@ public class VoiceFlowService {
 
     private Step balance(Call c) {
         BigDecimal b = wallets.balance(c.phone);
-        return step(c, CallState.BALANCE, List.of(prompts.say("balance.say", Map.of("balance", Prompts.amount(b)))), Step.Input.menu());
+        List<Step.Say> say = new ArrayList<>();
+        for (WalletService.HeldView h : wallets.held(c.phone)) {
+            say.add(prompts.say("balance.held", Map.of("amount", Prompts.amount(h.amount()), "name", h.toName())));
+        }
+        say.add(prompts.say("balance.say", Map.of("balance", Prompts.amount(b))));
+        return step(c, CallState.BALANCE, say, Step.Input.menu());
     }
 
     private Step history(Call c) {
@@ -303,7 +320,7 @@ public class VoiceFlowService {
             return step(c, CallState.SEND_NUMBER, List.of(prompts.say("send.self")), Step.Input.phoneNumber());
         }
         c.sendTo = e164;
-        c.sendToName = to.get().firstName();
+        c.sendToName = to.get().name();
         c.sendToPlace = to.get().place();
         return step(c, CallState.SEND_AMOUNT, List.of(prompts.say("send.enter_amount")), Step.Input.amount());
     }
@@ -320,10 +337,10 @@ public class VoiceFlowService {
         return sendReadback(c);
     }
 
+    /** "You are sending 200 cedis to Abdul Rahman. Press 1 to confirm, or 2 to cancel." Full name, as in the brief. */
     private Step sendReadback(Call c) {
-        String place = c.sendToPlace == null || c.sendToPlace.isBlank() ? "TideWise" : c.sendToPlace;
         return step(c, CallState.SEND_READBACK, List.of(prompts.say("send.readback", Map.of(
-                "amount", Prompts.amount(c.sendAmount), "name", c.sendToName, "place", place))), Step.Input.menu());
+                "amount", Prompts.amount(c.sendAmount), "name", c.sendToName))), Step.Input.menu());
     }
 
     private Step sendReadbackKey(Call c, String k) {
@@ -351,8 +368,8 @@ public class VoiceFlowService {
             c.pinVerified = true; // the PIN was right, whatever happened to the payment
         }
         return switch (o.status()) {
-            case OK -> mainMenu(c, List.of(prompts.say("send.done", Map.of("amount", Prompts.amount(o.amount()),
-                    "name", c.sendToName, "balance", Prompts.amount(o.balanceAfter())))));
+            case OK -> o.held() ? held(c, o) : mainMenu(c, List.of(prompts.say("send.done", Map.of(
+                    "amount", Prompts.amount(o.amount()), "name", c.sendToName, "balance", Prompts.amount(o.balanceAfter())))));
             case WRONG_PIN -> wrongPin(c, o.attemptsLeft());
             case PIN_LOCKED -> locked(c);
             case INSUFFICIENT_FUNDS -> mainMenu(c, List.of(prompts.say("send.insufficient",
@@ -360,6 +377,38 @@ public class VoiceFlowService {
             case OVER_LIMIT -> mainMenu(c, List.of(prompts.say("limit.daily",
                     Map.of("remaining", Prompts.amount(wallets.remainingToday(c.phone))))));
         };
+    }
+
+    /** A large send is waiting: tell her when it goes, and that 2 cancels it now. */
+    private Step held(Call c, WalletService.Outcome o) {
+        c.heldTransferId = o.transferId();
+        String name = c.sendToName;
+        c.clearSend();
+        return step(c, CallState.SEND_HELD, List.of(prompts.say("send.held", Map.of(
+                "amount", Prompts.amount(o.amount()), "name", name, "wait", waitText()))), Step.Input.menu());
+    }
+
+    private Step heldKey(Call c, String k) {
+        return switch (k) {
+            case "2" -> cancelHeld(c, c.heldTransferId);
+            case "#" -> mainMenu(c, List.of());
+            default -> invalid(c);
+        };
+    }
+
+    private Step cancelHeld(Call c, Long transferId) {
+        WalletService.Cancelled x = wallets.cancelHeld(c.phone, transferId);
+        if (x == null) return mainMenu(c, List.of(prompts.say("send.too_late")));
+        return mainMenu(c, List.of(prompts.say("send.held_cancelled", Map.of(
+                "amount", Prompts.amount(x.amount()), "balance", Prompts.amount(x.balanceAfter())))));
+    }
+
+    /** "2 minutes", "1 minute", "30 seconds". */
+    private String waitText() {
+        long s = coolingOff.toSeconds();
+        if (s < 60) return s + (s == 1 ? " second" : " seconds");
+        long m = Math.round(s / 60.0);
+        return m + (m == 1 ? " minute" : " minutes");
     }
 
     private Step wrongPin(Call c, int attemptsLeft) {
@@ -483,6 +532,7 @@ public class VoiceFlowService {
             case PIN -> "help.pin";
             case LANGUAGE, LANGUAGE_FIRST -> "help.language";
             case CASHOUT_READBACK -> "help.cashout";
+            case SEND_HELD -> "help.held";
             default -> "help.main";
         };
     }

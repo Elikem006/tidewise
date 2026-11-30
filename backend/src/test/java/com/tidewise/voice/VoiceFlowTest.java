@@ -34,6 +34,7 @@ class VoiceFlowTest {
     @Autowired WalletDemoSeeder seeder;
     @Autowired WalletRepository wallets;
     @Autowired WalletTxRepository txs;
+    @Autowired PendingTransferRepository transfers;
     @Autowired AgentRepository agents;
     @Autowired PinGuard pins;
     @Autowired WalletService walletService;
@@ -43,6 +44,7 @@ class VoiceFlowTest {
 
     @BeforeEach
     void freshSampleData() {
+        transfers.deleteAll();
         txs.deleteAll();
         wallets.deleteAll();
         agents.deleteAll();
@@ -124,7 +126,7 @@ class VoiceFlowTest {
 
         s = press(s, "30");
         assertThat(s.get("state").asText()).isEqualTo("SEND_READBACK");
-        assertThat(text(s)).isEqualTo("You are sending 30 cedis to Rabi at Kalpohin, Tamale. Press 1 to approve, or 2 to cancel.");
+        assertThat(text(s)).isEqualTo("You are sending 30 cedis to Rabi Abdulai. Press 1 to confirm, or 2 to cancel.");
         JsonNode parts = s.get("say").get(0).get("parts");
         assertThat(parts.get(0).get("key").asText()).isEqualTo("send.readback.1");
         assertThat(parts.get(1).get("key").isNull()).isTrue();
@@ -140,7 +142,7 @@ class VoiceFlowTest {
         s = press(s, "1234");
         assertThat(s.get("state").asText()).isEqualTo("MAIN_MENU");
         assertThat(keys(s)).containsExactly("send.done", "main.menu");
-        assertThat(text(s)).startsWith("Sent 30 cedis to Rabi. Your balance is 250 cedis.");
+        assertThat(text(s)).startsWith("Sent 30 cedis to Rabi Abdulai. Your balance is 250 cedis.");
         assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("250");
         assertThat(walletService.balance(HELPER_PHONE)).isEqualByComparingTo("90");
         assertThat(String.join("\n", bodies)).doesNotContain("1234");
@@ -458,7 +460,7 @@ class VoiceFlowTest {
         JsonNode rbParts = rb.get("say").get(0).get("parts");
         assertThat(rbParts.get(1).get("amount").asText()).isEqualTo("30.00");
         // a name is text only
-        assertThat(rbParts.get(3).get("text").asText()).isEqualTo("Rabi");
+        assertThat(rbParts.get(3).get("text").asText()).isEqualTo("Rabi Abdulai");
         assertThat(rbParts.get(3).has("amount")).isFalse();
     }
 }

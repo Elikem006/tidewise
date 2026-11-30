@@ -15,6 +15,8 @@ import java.time.Duration;
  * @param pinMaxFailures wrong PINs before voice payments lock
  * @param pinLock        how long they stay locked
  * @param demoPin        PIN given to the SAMPLE wallets by the seeder. Prototype only; never logged.
+ * @param coolingOffThreshold sends OVER this amount wait {@code coolingOff} before the receiver gets them
+ * @param coolingOff     how long a large send waits, during which she can cancel it
  */
 @ConfigurationProperties(prefix = "tidewise.wallet")
 public record WalletProperties(
@@ -22,5 +24,7 @@ public record WalletProperties(
         @DefaultValue("200") BigDecimal alertThreshold,
         @DefaultValue("3") int pinMaxFailures,
         @DefaultValue("15m") Duration pinLock,
-        @DefaultValue("1234") String demoPin
+        @DefaultValue("1234") String demoPin,
+        @DefaultValue("200") BigDecimal coolingOffThreshold,
+        @DefaultValue("2m") Duration coolingOff
 ) {}
