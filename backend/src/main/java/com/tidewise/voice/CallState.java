@@ -18,6 +18,8 @@ public enum CallState {
     SEND_HELD,
     /** She answered the call that rang because money arrived: who sent how much. */
     RECEIVE_ALERT,
+    /** Her trusted contact answered a safety alert: who moved how much, to whom. */
+    HELPER_ALERT,
     CASHOUT_READBACK,
     PIN,
     PIN_LOCKED,

@@ -95,6 +95,12 @@ public class Prompts {
             Map.entry("receive.menu", "Press 1 for the main menu, or hash to end the call."),
             Map.entry("receive.missed", "While you were away, {name} sent you {amount}."),
             Map.entry("help.receive", "Press star to hear this again, 1 for the main menu, or hash to end the call."),
+            // Trusted contact (family member or helper): a safety alert on a large send or cash-out. Never her balance or PIN.
+            Map.entry("helper.intro", "This is TideWise, with a safety alert."),
+            Map.entry("helper.send", "{owner} is sending {amount} to {name}."),
+            Map.entry("helper.cashout", "{owner} took out {amount} cash with {name}."),
+            Map.entry("helper.menu", "If this was not expected, please call {first}. Press star to hear this again, or hash to end the call."),
+            Map.entry("help.helper", "This is only an alert, you never need her PIN. Press star to hear it again, or hash to end the call."),
             // Keypad practice, first call only, after the language. Recorded by native speakers like every prompt.
             Map.entry("practice.offer", "To practise the keypad first, press any key. To skip, just wait."),
             Map.entry("practice.intro", "Practice only, no money moves. Never type your PIN here."),
