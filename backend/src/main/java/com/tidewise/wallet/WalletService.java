@@ -89,10 +89,11 @@ public class WalletService {
     private final WalletProperties props;
     private final Clock clock;
     private final ApplicationEventPublisher events;
+    private final CashNotes cashNotes;
 
     public WalletService(WalletRepository wallets, WalletTxRepository txs, PendingTransferRepository transfers,
                          AgentRepository agents, PinGuard pins, SmsService sms, SmsTemplates templates,
-                         WalletProperties props, Clock clock, ApplicationEventPublisher events) {
+                         WalletProperties props, Clock clock, ApplicationEventPublisher events, CashNotes cashNotes) {
         this.wallets = wallets;
         this.txs = txs;
         this.transfers = transfers;
@@ -103,6 +104,7 @@ public class WalletService {
         this.props = props;
         this.clock = clock;
         this.events = events;
+        this.cashNotes = cashNotes;
     }
 
     // ── Reads ──────────────────────────────────────────────────────────
@@ -359,6 +361,9 @@ public class WalletService {
     @Transactional
     public Outcome cashOut(String phone, Long agentId, BigDecimal amount, String pin) {
         BigDecimal amt = validAmount(amount);
+        if (amt.stripTrailingZeros().scale() > 0) {
+            throw ApiException.badRequest("Cash comes in whole cedis");   // and every whole amount has a note breakdown
+        }
         Long id = idOf(phone);
         Agent agent = loadAgent(agentId);
         String agentLabel = Names.first(agent.getName()) + " at " + agent.getPlace();
@@ -375,7 +380,8 @@ public class WalletService {
         record(locked, WalletTx.Type.CASHOUT, amt, agentLabel, agent.getPhone(), agent.getId(), ref, now);
 
         sms.queue(locked.getPhone(), "WALLET_CASHOUT",
-                templates.walletCashout(locked.getLanguage(), amt, agentLabel, now, locked.getBalance(), ref));
+                templates.walletCashout(locked.getLanguage(), amt, agentLabel, now, locked.getBalance(), ref,
+                        CashNotes.sms(cashNotes.breakdown(amt))));
         if (alerts(locked, amt)) {
             sms.queue(locked.getTrustedContactPhone(), "WALLET_ALERT",
                     templates.walletAlertCashout(locked.getLanguage(), Names.first(locked.getName()), amt, agentLabel, now));

@@ -5,6 +5,7 @@ import com.tidewise.common.ApiException;
 import com.tidewise.common.Money;
 import com.tidewise.common.PhoneNumbers;
 import com.tidewise.domain.Language;
+import com.tidewise.wallet.CashNotes;
 import com.tidewise.wallet.MoneyReceivedEvent;
 import com.tidewise.wallet.PinGuard;
 import com.tidewise.wallet.WalletProperties;
@@ -56,11 +57,13 @@ public class VoiceFlowService {
     private final Prompts prompts;
     private final WalletService wallets;
     private final CashoutService cashouts;
+    private final CashNotes cashNotes;
     private final long lockMinutes;
     private final java.time.Duration coolingOff;
 
     public VoiceFlowService(CallStore calls, Prompts prompts, WalletService wallets, CashoutService cashouts,
-                            WalletProperties walletProps) {
+                            WalletProperties walletProps, CashNotes cashNotes) {
+        this.cashNotes = cashNotes;
         this.calls = calls;
         this.prompts = prompts;
         this.wallets = wallets;
@@ -516,8 +519,12 @@ public class VoiceFlowService {
     private Step cashoutReadback(Call c) {
         CashoutService.Details d = cashouts.details(c.cashoutId);
         if (!d.waiting()) return goodbye(c, "cashout.expired");
-        return step(c, CallState.CASHOUT_READBACK, List.of(prompts.say("cashout.readback", Map.of(
-                "name", d.agentFirstName(), "place", d.agentPlace(), "amount", Prompts.amount(d.amount())))), Step.Input.menu());
+        // Agent, amount, then the notes she will get, all before "press 1" (FIN-B: she can't be short-changed).
+        return step(c, CallState.CASHOUT_READBACK, List.of(
+                prompts.say("cashout.readback", Map.of("name", d.agentFirstName(), "place", d.agentPlace(),
+                        "amount", Prompts.amount(d.amount()))),
+                prompts.say("cashout.notes", Map.of("notes", notes(d.amount()))),
+                prompts.say("cashout.confirm")), Step.Input.menu());
     }
 
     private Step cashoutReadbackKey(Call c, String k) {
@@ -545,7 +552,9 @@ public class VoiceFlowService {
         WalletService.Outcome o = a.outcome();
         return switch (o.status()) {
             case OK -> goodbye(c, List.of(prompts.say("cashout.done", Map.of("amount", Prompts.amount(o.amount()),
-                    "balance", Prompts.amount(o.balanceAfter()))), prompts.say("main.goodbye")));
+                    "balance", Prompts.amount(o.balanceAfter()))),
+                    prompts.say("cashout.count", Map.of("notes", notes(o.amount()))),   // so she can check what's in her hand
+                    prompts.say("main.goodbye")));
             case WRONG_PIN -> wrongPin(c, o.attemptsLeft());
             case PIN_LOCKED -> locked(c);
             case INSUFFICIENT_FUNDS -> goodbye(c, List.of(prompts.say("cashout.insufficient",
@@ -553,6 +562,11 @@ public class VoiceFlowService {
             case OVER_LIMIT -> goodbye(c, List.of(prompts.say("limit.daily",
                     Map.of("remaining", Prompts.amount(wallets.remainingToday(c.phone)))), prompts.say("main.goodbye")));
         };
+    }
+
+    private Prompts.Notes notes(BigDecimal amount) {
+        List<CashNotes.NoteCount> b = cashNotes.breakdown(amount);
+        return new Prompts.Notes(b, cashNotes.spoken(b));
     }
 
     private Step refuseCashout(Call c) {

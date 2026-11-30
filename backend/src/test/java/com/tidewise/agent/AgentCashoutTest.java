@@ -129,12 +129,14 @@ class AgentCashoutTest {
 
         JsonNode s = answer(HERO_PHONE);
         assertThat(s.get("state").asText()).isEqualTo("CASHOUT_READBACK");
-        assertThat(text(s)).isEqualTo("Kofi at Aboabo Market wants to give you 50 cedis cash. Press 1 to approve, 2 to refuse.");
+        assertThat(keys(s)).containsExactly("cashout.readback", "cashout.notes", "cashout.confirm");
+        assertThat(text(s)).isEqualTo("Kofi at Aboabo Market wants to give you 50 cedis cash. You will get one 50-cedi note. "
+                + "Press 1 to approve, or 2 to refuse.");
         assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("280");
 
         s = press(s, "*");
         assertThat(s.get("state").asText()).isEqualTo("CASHOUT_READBACK");
-        assertThat(keys(press(s, "0"))).containsExactly("help.cashout", "cashout.readback");
+        assertThat(keys(press(s, "0"))).containsExactly("help.cashout", "cashout.readback", "cashout.notes", "cashout.confirm");
 
         s = press(s, "1");
         assertThat(s.get("state").asText()).isEqualTo("PIN");
@@ -143,13 +145,14 @@ class AgentCashoutTest {
 
         s = press(s, "1234");
         assertThat(s.get("end").asBoolean()).isTrue();
-        assertThat(keys(s)).containsExactly("cashout.done", "main.goodbye");
-        assertThat(text(s)).startsWith("Approved, 50 cedis withdrawn. Your balance is 230 cedis.");
+        assertThat(keys(s)).containsExactly("cashout.done", "cashout.count", "main.goodbye");
+        assertThat(text(s)).startsWith("Approved, 50 cedis withdrawn. Your balance is 230 cedis. Count them: one 50-cedi note.");
 
         JsonNode done = agentPolls(id);
         assertThat(done.get("status").asText()).isEqualTo("APPROVED");
         assertThat(done.get("amount").decimalValue()).isEqualByComparingTo("50");
         assertThat(done.get("agentName").asText()).isEqualTo("Kofi Mensah");
+        assertThat(done.get("notes").toString()).isEqualTo("[{\"note\":50,\"count\":1}]");
         assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("230");
         assertThat(sms.findTop20ByToOrderByIdDesc("+233245100001").stream()
                 .filter(m -> m.getId() > smsMark && m.getKind().equals("WALLET_CASHOUT")).count()).isEqualTo(1);
@@ -158,6 +161,28 @@ class AgentCashoutTest {
         String all = String.join("\n", agentBodies);
         assertThat(all).doesNotContain("1234").doesNotContain("230").doesNotContainIgnoringCase("balance").doesNotContainIgnoringCase("pin\"");
         assertThat(ringing(HERO_PHONE).get("ringing").asBoolean()).isFalse();
+    }
+
+    @Test
+    void sheHearsTheNotesBeforeApprovingAndAgainAfterAndTheAgentSeesTheSame() throws Exception {
+        JsonNode req = agentAsks(HERO_PHONE, "70", 201);
+        String expected = "[{\"note\":50,\"count\":1},{\"note\":20,\"count\":1}]";
+        assertThat(req.get("notes").toString()).isEqualTo(expected);   // the agent can count the cash out at once
+
+        JsonNode s = answer(HERO_PHONE);
+        assertThat(text(s)).isEqualTo("Kofi at Aboabo Market wants to give you 70 cedis cash. "
+                + "You will get one 50-cedi note and one 20-cedi note. Press 1 to approve, or 2 to refuse.");
+        // the notes value carries the list too, for recorded clips
+        JsonNode notesPart = s.get("say").get(1).get("parts").get(1);
+        assertThat(notesPart.get("text").asText()).isEqualTo("one 50-cedi note and one 20-cedi note");
+        assertThat(notesPart.get("notes").toString()).isEqualTo(expected);
+
+        s = press(press(s, "1"), "1234");
+        assertThat(text(s)).contains("Count them: one 50-cedi note and one 20-cedi note.");
+        assertThat(agentPolls(req.get("id").asLong()).get("notes").toString()).isEqualTo(expected);
+        assertThat(sms.findTop20ByToOrderByIdDesc("+233245100001").stream()
+                .filter(m -> m.getId() > smsMark && m.getKind().equals("WALLET_CASHOUT")).findFirst().orElseThrow().getBody())
+                .contains("Notes 1x50 1x20.");
     }
 
     @Test
@@ -195,7 +220,7 @@ class AgentCashoutTest {
         assertThat(first.get("state").asText()).isEqualTo("CASHOUT_READBACK");
         assertThat(agentPolls(id).get("status").asText()).isEqualTo("WAITING_APPROVAL");
         JsonNode second = send(post("/api/voice/calls/" + s.get("callId").asText() + "/timeout"), 200);
-        assertThat(keys(second)).containsExactly("help.cashout", "cashout.readback");
+        assertThat(keys(second)).containsExactly("help.cashout", "cashout.readback", "cashout.notes", "cashout.confirm");
         assertThat(agentPolls(id).get("status").asText()).isEqualTo("WAITING_APPROVAL");
         JsonNode third = send(post("/api/voice/calls/" + s.get("callId").asText() + "/timeout"), 200);
         assertThat(third.get("end").asBoolean()).isTrue();

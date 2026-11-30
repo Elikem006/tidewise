@@ -79,7 +79,8 @@ class WalletServiceTest {
         assertThat(service.balance(HERO_PHONE)).isEqualTo(ghs("230"));
         List<SmsMessage> receipt = newSms("+233245100001", "WALLET_CASHOUT");
         assertThat(receipt).hasSize(1);
-        assertThat(receipt.get(0).getBody()).startsWith("TideWise: You withdrew GHS50 cash at Kofi at Aboabo Market on ")
+        assertThat(receipt.get(0).getBody()).startsWith("TideWise: You withdrew GHS50 at Kofi at Aboabo Market, ")
+                .contains("Notes 1x50.")
                 .contains("Balance GHS230. Ref " + o.receipt()).doesNotContain(PIN);
         // 50 is below the alert threshold: her daughter is not texted
         assertThat(newSms("+233245100003", "WALLET_ALERT")).isEmpty();
@@ -152,7 +153,7 @@ class WalletServiceTest {
                 .isEqualTo(WalletService.Status.WRONG_PIN);
         assertThat(service.send(HELPER_PHONE, HERO_PHONE, new BigDecimal("100"), PIN).status())
                 .isEqualTo(WalletService.Status.INSUFFICIENT_FUNDS);
-        assertThat(service.cashOut(HELPER_PHONE, kofi, new BigDecimal("60.01"), PIN).status())
+        assertThat(service.cashOut(HELPER_PHONE, kofi, new BigDecimal("61"), PIN).status())
                 .isEqualTo(WalletService.Status.INSUFFICIENT_FUNDS);
         assertThat(service.balance(HELPER_PHONE)).isEqualTo(ghs("60"));
         assertThat(service.balance(HERO_PHONE)).isEqualTo(ghs("280"));
@@ -170,7 +171,7 @@ class WalletServiceTest {
         assertThat(service.send(HERO_PHONE, HELPER_PHONE, new BigDecimal("30"), PIN).ok()).isTrue();
         assertThat(service.remainingToday(HERO_PHONE)).isEqualTo(ghs("10"));
 
-        assertThat(service.cashOut(HERO_PHONE, kofi, new BigDecimal("10.01"), PIN).status())
+        assertThat(service.cashOut(HERO_PHONE, kofi, new BigDecimal("11"), PIN).status())
                 .isEqualTo(WalletService.Status.OVER_LIMIT);
         assertThat(service.send(HERO_PHONE, HELPER_PHONE, new BigDecimal("10"), PIN).ok()).isTrue();
         assertThat(service.balance(HERO_PHONE)).isEqualTo(ghs("180"));
@@ -188,7 +189,9 @@ class WalletServiceTest {
         hero.setDailyLimit(new BigDecimal("1000"));
         wallets.save(hero);
 
-        assertThat(service.cashOut(HERO_PHONE, kofi, new BigDecimal("199.99"), PIN).ok()).isTrue();
+        assertThat(service.cashOut(HERO_PHONE, kofi, new BigDecimal("199"), PIN).ok()).isTrue();   // cash is whole cedis
+        assertThatThrownBy(() -> service.cashOut(HERO_PHONE, kofi, new BigDecimal("12.50"), PIN))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("BAD_REQUEST");
         assertThat(newSms("+233245100003", "WALLET_ALERT")).isEmpty();
 
         assertThat(service.cashOut(HERO_PHONE, kofi, new BigDecimal("200"), PIN).ok()).isTrue();

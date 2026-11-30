@@ -33,7 +33,7 @@ final class SmsTexts {
             // TideWise Voice wallet (prototype). Never put a PIN in any of these.
             Map.entry("wallet_sent", "TideWise: You sent {amount} to {to} on {when}. Balance {balance}. Ref {ref}. Never share your PIN."),
             Map.entry("wallet_received", "TideWise: You received {amount} from {from} on {when}. Balance {balance}. Ref {ref}."),
-            Map.entry("wallet_cashout", "TideWise: You withdrew {amount} cash at {agent} on {when}. Balance {balance}. Ref {ref}. Never share your PIN."),
+            Map.entry("wallet_cashout", "TideWise: You withdrew {amount} at {agent}, {when}. Notes {notes}. Balance {balance}. Ref {ref}. Never share your PIN."),
             Map.entry("wallet_held", "TideWise: {amount} to {to} will be sent at {when}. To cancel, call TideWise and press 4. Ref {ref}."),
             Map.entry("wallet_held_cancelled", "TideWise: Cancelled. {amount} to {to} was not sent and is back in your wallet. Balance {balance}. Ref {ref}."),
             Map.entry("wallet_alert.send", "TideWise alert: {name} sent {amount} to {to} on {when}. Not expected? Call {name}. TideWise never shares her PIN."),
