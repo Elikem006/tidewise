@@ -1,0 +1,50 @@
+package com.tidewise.voice;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+
+/**
+ * One call in progress, held in memory (a prototype: a restart drops calls in progress).
+ * It never holds a PIN: the digits go straight from the request to the wallet's check.
+ */
+final class Call {
+
+    enum IncomingReason { CALLBACK, CASHOUT_APPROVAL }
+
+    final String id;
+    /** E.164 */
+    final String phone;
+
+    CallState state;
+    String lang = "en";
+    boolean ended;
+    Instant lastActivity;
+
+    /** Set while ringing (she flashed, or an agent asked for a cash-out). */
+    IncomingReason incomingReason;
+    Instant ringExpiresAt;
+
+    /** Consecutive silences in the current prompt; any key press resets it. */
+    int timeouts;
+    /** The last step without any one-off feedback ("Sorry, that key..."), for 9 = repeat and for timeouts. */
+    Step repeatable;
+
+    // Send in progress
+    String sendTo;
+    String sendToName;
+    String sendToPlace;
+    BigDecimal sendAmount;
+
+    Call(String id, String phone, Instant now) {
+        this.id = id;
+        this.phone = phone;
+        this.lastActivity = now;
+    }
+
+    void clearSend() {
+        sendTo = null;
+        sendToName = null;
+        sendToPlace = null;
+        sendAmount = null;
+    }
+}

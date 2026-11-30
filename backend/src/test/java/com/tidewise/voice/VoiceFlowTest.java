@@ -1,0 +1,322 @@
+package com.tidewise.voice;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tidewise.domain.Language;
+import com.tidewise.wallet.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+
+import static com.tidewise.wallet.WalletDemoSeeder.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** The talking-phone contract (docs/VOICE.md), driven through the HTTP endpoints the browser phone uses. */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class VoiceFlowTest {
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired WalletDemoSeeder seeder;
+    @Autowired WalletRepository wallets;
+    @Autowired WalletTxRepository txs;
+    @Autowired AgentRepository agents;
+    @Autowired PinGuard pins;
+    @Autowired WalletService walletService;
+
+    /** Every response body this test saw, to check no PIN digits ever come back. */
+    final List<String> bodies = new ArrayList<>();
+
+    @BeforeEach
+    void freshSampleData() {
+        txs.deleteAll();
+        wallets.deleteAll();
+        agents.deleteAll();
+        for (String p : List.of("+233245100001", "+233245100002", "+233245100003")) pins.unlock(p);
+        seeder.seed();
+    }
+
+    JsonNode send(org.springframework.test.web.servlet.RequestBuilder rb, int expect) throws Exception {
+        String body = mvc.perform(rb).andExpect(status().is(expect)).andReturn().getResponse().getContentAsString();
+        bodies.add(body);
+        return json.readTree(body);
+    }
+
+    JsonNode call(String phone) throws Exception {
+        return send(post("/api/voice/calls").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"phone\":\"" + phone + "\"}"), 200);
+    }
+
+    JsonNode press(JsonNode step, String digits) throws Exception {
+        return send(post("/api/voice/calls/" + step.get("callId").asText() + "/input").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"digits\":\"" + digits + "\"}"), 200);
+    }
+
+    JsonNode silence(JsonNode step) throws Exception {
+        return send(post("/api/voice/calls/" + step.get("callId").asText() + "/timeout"), 200);
+    }
+
+    static String text(JsonNode step) {
+        StringBuilder sb = new StringBuilder();
+        step.get("say").forEach(s -> sb.append(s.get("text").asText()).append(' '));
+        return sb.toString().trim();
+    }
+
+    static List<String> keys(JsonNode step) {
+        List<String> k = new ArrayList<>();
+        step.get("say").forEach(s -> k.add(s.get("key").asText()));
+        return k;
+    }
+
+    @Test
+    void dialingGivesTheMainMenuInTheContractShape() throws Exception {
+        JsonNode s = call(HERO_PHONE);
+        assertThat(s.get("callId").asText()).startsWith("c_");
+        assertThat(s.get("state").asText()).isEqualTo("MAIN_MENU");
+        assertThat(s.get("lang").asText()).isEqualTo("en");
+        assertThat(keys(s)).containsExactly("main.welcome", "main.menu");
+        assertThat(text(s)).startsWith("Welcome to TideWise, Zuweira. Press 1 for your balance");
+        assertThat(s.get("input").get("maxDigits").asInt()).isEqualTo(1);
+        assertThat(s.get("input").get("timeoutSec").asInt()).isEqualTo(8);
+        assertThat(s.get("input").get("secret").asBoolean()).isFalse();
+        assertThat(s.get("input").get("finishOnKey").isNull()).isTrue();
+        assertThat(s.get("end").asBoolean()).isFalse();
+        // A prompt with placeholders carries recording parts; one without doesn't
+        assertThat(s.get("say").get(0).get("parts")).isNotNull();
+        assertThat(s.get("say").get(1).has("parts")).isFalse();
+    }
+
+    @Test
+    void balanceThen9RepeatsAnd0GoesBack() throws Exception {
+        JsonNode s = press(call(HERO_PHONE), "1");
+        assertThat(s.get("state").asText()).isEqualTo("BALANCE");
+        assertThat(text(s)).isEqualTo("Your balance is 280 cedis. Press 0 for the main menu, or 9 to hear it again.");
+        assertThat(text(press(s, "9"))).isEqualTo(text(s));
+        JsonNode back = press(s, "0");
+        assertThat(back.get("state").asText()).isEqualTo("MAIN_MENU");
+        assertThat(keys(back)).containsExactly("main.menu");
+    }
+
+    @Test
+    void sendJourneyReadsBackBeforeThePinAndMovesMoneyOnlyAfterIt() throws Exception {
+        JsonNode s = press(call(HERO_PHONE), "2");
+        assertThat(s.get("state").asText()).isEqualTo("SEND_NUMBER");
+        assertThat(s.get("input").get("maxDigits").asInt()).isEqualTo(10);
+        assertThat(s.get("input").get("finishOnKey").asText()).isEqualTo("#");
+
+        s = press(s, HELPER_PHONE);
+        assertThat(s.get("state").asText()).isEqualTo("SEND_AMOUNT");
+
+        s = press(s, "30");
+        assertThat(s.get("state").asText()).isEqualTo("SEND_READBACK");
+        assertThat(text(s)).isEqualTo("You are sending 30 cedis to Rabi at Kalpohin, Tamale. Press 1 to approve, or 2 to cancel.");
+        JsonNode parts = s.get("say").get(0).get("parts");
+        assertThat(parts.get(0).get("key").asText()).isEqualTo("send.readback.1");
+        assertThat(parts.get(1).get("key").isNull()).isTrue();
+        assertThat(parts.get(1).get("text").asText()).isEqualTo("30 cedis");
+        assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("280");
+
+        s = press(s, "1");
+        assertThat(s.get("state").asText()).isEqualTo("PIN");
+        assertThat(s.get("input").get("secret").asBoolean()).isTrue();
+        assertThat(s.get("input").get("maxDigits").asInt()).isEqualTo(4);
+        assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("280");
+
+        s = press(s, "1234");
+        assertThat(s.get("state").asText()).isEqualTo("MAIN_MENU");
+        assertThat(keys(s)).containsExactly("send.done", "main.menu");
+        assertThat(text(s)).startsWith("Sent 30 cedis to Rabi. Your balance is 250 cedis.");
+        assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("250");
+        assertThat(walletService.balance(HELPER_PHONE)).isEqualByComparingTo("90");
+        assertThat(String.join("\n", bodies)).doesNotContain("1234");
+    }
+
+    @Test
+    void cancellingAtTheReadBackMovesNothing() throws Exception {
+        JsonNode s = press(press(press(call(HERO_PHONE), "2"), HELPER_PHONE), "30");
+        s = press(s, "2");
+        assertThat(keys(s)).containsExactly("send.cancelled", "main.menu");
+        assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("280");
+    }
+
+    @Test
+    void starGoesBackWhileTyping() throws Exception {
+        JsonNode s = press(press(call(HERO_PHONE), "2"), "*");
+        assertThat(s.get("state").asText()).isEqualTo("MAIN_MENU");
+        s = press(press(press(press(s, "2"), HELPER_PHONE), "30"), "1");
+        s = press(s, "*");
+        assertThat(keys(s)).containsExactly("send.cancelled", "main.menu");
+        assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("280");
+    }
+
+    @Test
+    void threeWrongPinsLockAndEndTheCallWithoutEchoingThem() throws Exception {
+        JsonNode s = press(press(press(press(call(HERO_PHONE), "2"), HELPER_PHONE), "30"), "1");
+        s = press(s, "8642");
+        assertThat(s.get("state").asText()).isEqualTo("PIN");
+        assertThat(text(s)).startsWith("That PIN is not right, you have 2 tries left.");
+        s = press(s, "8642");
+        assertThat(text(s)).startsWith("That PIN is not right, you have 1 try left.");
+        s = press(s, "8642");
+        assertThat(s.get("state").asText()).isEqualTo("PIN_LOCKED");
+        assertThat(s.get("end").asBoolean()).isTrue();
+        assertThat(text(s)).isEqualTo("Too many wrong PINs, so payments are locked for 15 minutes. Goodbye.");
+        assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("280");
+        assertThat(String.join("\n", bodies)).doesNotContain("8642");
+
+        // The call is over
+        send(post("/api/voice/calls/" + s.get("callId").asText() + "/input").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"digits\":\"1\"}"), 409);
+        // A new call can still check the balance, but can't pay
+        JsonNode again = press(press(press(press(call(HERO_PHONE), "2"), HELPER_PHONE), "10"), "1");
+        assertThat(press(again, "1234").get("state").asText()).isEqualTo("PIN_LOCKED");
+    }
+
+    @Test
+    void notEnoughMoneyAndTheDailyLimitAreSpoken() throws Exception {
+        JsonNode s = press(press(press(press(call(HELPER_PHONE), "2"), HERO_PHONE), "100"), "1");
+        s = press(s, "1234");
+        assertThat(keys(s)).containsExactly("send.insufficient", "main.menu");
+        assertThat(text(s)).startsWith("You do not have enough money for this. Your balance is 60 cedis.");
+
+        Wallet hero = wallets.findByPhone("+233245100001").orElseThrow();
+        hero.setDailyLimit(new BigDecimal("25"));
+        wallets.save(hero);
+        s = press(press(press(press(call(HERO_PHONE), "2"), HELPER_PHONE), "30"), "1");
+        s = press(s, "1234");
+        assertThat(keys(s)).containsExactly("limit.daily", "main.menu");
+        assertThat(text(s)).startsWith("This is over your daily limit. You can send 25 cedis more today.");
+    }
+
+    @Test
+    void unknownNumbersOwnNumberAndBadAmountsAreAskedAgain() throws Exception {
+        JsonNode s = press(call(HERO_PHONE), "2");
+        s = press(s, "0249999999");
+        assertThat(s.get("state").asText()).isEqualTo("SEND_NUMBER");
+        assertThat(keys(s)).containsExactly("send.unknown_number");
+        s = press(s, HERO_PHONE);
+        assertThat(keys(s)).containsExactly("send.self");
+        s = press(s, HELPER_PHONE);
+        s = press(s, "0");
+        assertThat(s.get("state").asText()).isEqualTo("SEND_AMOUNT");
+        assertThat(keys(s)).containsExactly("common.invalid", "send.enter_amount");
+    }
+
+    @Test
+    void aWrongMenuKeySaysSorryAndRepeats() throws Exception {
+        JsonNode s = press(call(HERO_PHONE), "7");
+        assertThat(s.get("state").asText()).isEqualTo("MAIN_MENU");
+        assertThat(keys(s)).containsExactly("common.invalid", "main.menu");
+    }
+
+    @Test
+    void silenceRepeatsOnceThenSaysGoodbye() throws Exception {
+        JsonNode menu = press(call(HERO_PHONE), "1");
+        JsonNode first = silence(menu);
+        assertThat(first.get("state").asText()).isEqualTo("BALANCE");
+        assertThat(text(first)).isEqualTo(text(menu));
+        JsonNode second = silence(menu);
+        assertThat(second.get("end").asBoolean()).isTrue();
+        assertThat(keys(second)).containsExactly("common.timeout_goodbye");
+        send(post("/api/voice/calls/" + menu.get("callId").asText() + "/timeout"), 409);
+    }
+
+    @Test
+    void aKeyPressResetsTheSilenceCount() throws Exception {
+        JsonNode s = call(HERO_PHONE);
+        silence(s);
+        s = press(s, "1");
+        assertThat(silence(s).get("end").asBoolean()).isFalse();
+    }
+
+    @Test
+    void aNumberWithNoWalletHearsGoodbye() throws Exception {
+        JsonNode s = call("0249999999");
+        assertThat(s.get("end").asBoolean()).isTrue();
+        assertThat(keys(s)).containsExactly("main.not_registered");
+        assertThat(s.get("input").isNull()).isTrue();
+    }
+
+    @Test
+    void historyReadsTheLastTransactions() throws Exception {
+        JsonNode s = press(call(HERO_PHONE), "3");
+        assertThat(s.get("state").asText()).isEqualTo("HISTORY");
+        assertThat(text(s)).startsWith("Your last transactions. 20 cedis sent to Issahaku at Lamashegu, Tamale. 300 cedis added to your wallet.");
+    }
+
+    @Test
+    void changingLanguageIsSavedAndSentAsLang() throws Exception {
+        JsonNode s = press(press(call(HERO_PHONE), "4"), "2");
+        assertThat(s.get("lang").asText()).isEqualTo("dag");
+        assertThat(keys(s)).containsExactly("lang.set", "main.menu");
+        assertThat(wallets.findByPhone("+233245100001").orElseThrow().getLanguage()).isEqualTo(Language.DAG);
+        assertThat(call(HERO_PHONE).get("lang").asText()).isEqualTo("dag");
+        assertThat(press(press(call(HERO_PHONE), "4"), "3").get("lang").asText()).isEqualTo("twi");
+    }
+
+    @Test
+    void flashRingsHerBackAndAnsweringOpensTheMenu() throws Exception {
+        JsonNode idle = send(get("/api/demo/phones/" + HERO_PHONE + "/incoming"), 200);
+        assertThat(idle.get("ringing").asBoolean()).isFalse();
+
+        send(post("/api/voice/flash").contentType(MediaType.APPLICATION_JSON).content("{\"phone\":\"" + HERO_PHONE + "\"}"), 200);
+        JsonNode ring = send(get("/api/demo/phones/" + HERO_PHONE + "/incoming"), 200);
+        assertThat(ring.get("ringing").asBoolean()).isTrue();
+        assertThat(ring.get("reason").asText()).isEqualTo("CALLBACK");
+        String callId = ring.get("callId").asText();
+
+        // Flashing again while it rings doesn't ring twice
+        send(post("/api/voice/flash").contentType(MediaType.APPLICATION_JSON).content("{\"phone\":\"" + HERO_PHONE + "\"}"), 200);
+        assertThat(send(get("/api/demo/phones/" + HERO_PHONE + "/incoming"), 200).get("callId").asText()).isEqualTo(callId);
+
+        // Keys before answering are refused
+        send(post("/api/voice/calls/" + callId + "/input").contentType(MediaType.APPLICATION_JSON).content("{\"digits\":\"1\"}"), 409);
+
+        JsonNode menu = send(post("/api/voice/calls/" + callId + "/answer"), 200);
+        assertThat(menu.get("state").asText()).isEqualTo("MAIN_MENU");
+        assertThat(keys(menu)).containsExactly("main.welcome", "main.menu");
+        assertThat(send(get("/api/demo/phones/" + HERO_PHONE + "/incoming"), 200).get("ringing").asBoolean()).isFalse();
+        send(post("/api/voice/calls/" + callId + "/answer"), 409);
+    }
+
+    @Test
+    void decliningARingingCallStopsIt() throws Exception {
+        send(post("/api/voice/flash").contentType(MediaType.APPLICATION_JSON).content("{\"phone\":\"" + HERO_PHONE + "\"}"), 200);
+        String callId = send(get("/api/demo/phones/" + HERO_PHONE + "/incoming"), 200).get("callId").asText();
+        send(post("/api/voice/calls/" + callId + "/hangup"), 200);
+        assertThat(send(get("/api/demo/phones/" + HERO_PHONE + "/incoming"), 200).get("ringing").asBoolean()).isFalse();
+        send(post("/api/voice/calls/" + callId + "/hangup"), 200); // twice is fine
+    }
+
+    @Test
+    void flashFromANumberWithNoWalletIsRefused() throws Exception {
+        JsonNode e = send(post("/api/voice/flash").contentType(MediaType.APPLICATION_JSON).content("{\"phone\":\"0249999999\"}"), 404);
+        assertThat(e.get("code").asText()).isEqualTo("WALLET_NOT_FOUND");
+    }
+
+    @Test
+    void unknownAndEndedCallsUseTheErrorShape() throws Exception {
+        JsonNode e = send(post("/api/voice/calls/c_nope/input").contentType(MediaType.APPLICATION_JSON).content("{\"digits\":\"1\"}"), 404);
+        assertThat(e.get("success").asBoolean()).isFalse();
+        assertThat(e.get("code").asText()).isEqualTo("CALL_NOT_FOUND");
+
+        JsonNode s = call(HERO_PHONE);
+        send(post("/api/voice/calls/" + s.get("callId").asText() + "/hangup"), 200);
+        assertThat(send(post("/api/voice/calls/" + s.get("callId").asText() + "/input").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"digits\":\"1\"}"), 409).get("code").asText()).isEqualTo("CALL_ENDED");
+    }
+}

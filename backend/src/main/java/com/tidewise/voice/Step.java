@@ -1,0 +1,41 @@
+package com.tidewise.voice;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+import java.util.List;
+
+/**
+ * One step of a call (docs/VOICE.md): what to play, what keys to collect, whether to hang up.
+ * Every voice endpoint returns this. It never contains a PIN or any digit she typed for one.
+ *
+ * @param state  a {@link CallState} name
+ * @param lang   "en", "dag" or "twi": which recording folder the phone tries first
+ * @param say    played in order
+ * @param input  null when nothing is collected
+ * @param end    true: play {@code say}, then hang up
+ */
+public record Step(String callId, String state, String lang, List<Say> say, Input input, boolean end) {
+
+    /**
+     * One prompt. The phone plays {@code /voice/{lang}/{key}.mp3} if it exists, else speaks {@code text}.
+     * {@code parts} is only present when the prompt has {placeholders}: recordings are split around them
+     * ({@code send.readback.1}, then the spoken value as text, then {@code send.readback.2}, ...).
+     */
+    public record Say(String key, String text, @JsonInclude(JsonInclude.Include.NON_NULL) List<Part> parts) {}
+
+    /** A recorded piece ({@code key} set) or a filled-in value to speak ({@code key} null). */
+    public record Part(String key, String text) {}
+
+    /**
+     * @param secret      true for the PIN: the phone beeps per key and never speaks or shows the digits
+     * @param finishOnKey "#" for numbers and amounts; null means submit as soon as maxDigits are pressed
+     */
+    public record Input(int maxDigits, int timeoutSec, boolean secret, String finishOnKey) {
+        static final int TIMEOUT = 8;
+
+        static Input menu() { return new Input(1, TIMEOUT, false, null); }
+        static Input phoneNumber() { return new Input(10, TIMEOUT, false, "#"); }
+        static Input amount() { return new Input(5, TIMEOUT, false, "#"); }
+        static Input pin() { return new Input(4, TIMEOUT, true, null); }
+    }
+}
