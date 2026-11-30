@@ -155,7 +155,7 @@ class ReviewFixesTest {
                 "Aboabo, Tamale", new BigDecimal("280"), "en", true, false)));
         when(broken.checkPin(any(), any())).thenThrow(new IllegalStateException("lock timeout"));
         VoiceFlowService flow = new VoiceFlowService(new CallStore(Clock.systemUTC()), new Prompts(Map.of()), broken,
-                mock(CashoutService.class), walletProps, new CashNotes(walletProps), new RateLimiter());
+                mock(CashoutService.class), walletProps, new CashNotes(walletProps), new RateLimiter(), phone -> { });
 
         Step s = flow.start(HERO_PHONE);
         s = flow.input(s.callId(), "1");                                // balance: asks for the PIN

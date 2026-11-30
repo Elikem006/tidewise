@@ -63,14 +63,16 @@ public class VoiceFlowService {
     private final long lockMinutes;
     private final java.time.Duration coolingOff;
     private final RateLimiter limiter;
+    private final VoiceDialer dialer;
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(VoiceFlowService.class);
     /** Free callbacks per phone per 10 minutes: nobody can make her phone ring over and over (or run up AT costs). */
     static final int FLASHES = 5;
 
     public VoiceFlowService(CallStore calls, Prompts prompts, WalletService wallets, CashoutService cashouts,
-                            WalletProperties walletProps, CashNotes cashNotes, RateLimiter limiter) {
+                            WalletProperties walletProps, CashNotes cashNotes, RateLimiter limiter, VoiceDialer dialer) {
         this.cashNotes = cashNotes;
         this.limiter = limiter;
+        this.dialer = dialer;
         this.calls = calls;
         this.prompts = prompts;
         this.wallets = wallets;
@@ -98,7 +100,18 @@ public class VoiceFlowService {
         if (!limiter.allow("flash:" + e164, FLASHES, java.time.Duration.ofMinutes(10).toMillis())) {
             throw ApiException.tooMany("Too many callbacks for this number. Try again in a few minutes.");
         }
-        calls.ring(e164, Call.IncomingReason.CALLBACK, null);
+        ring(e164, Call.IncomingReason.CALLBACK, null);
+    }
+
+    /**
+     * Rings her phone: a new ring is also dialled out on a real line (Africa's Talking mode). A ring that didn't win
+     * (something more important is already ringing) dials nothing.
+     */
+    private Call ring(String phone, Call.IncomingReason reason, Long cashoutId) {
+        String before = calls.incoming(phone).map(x -> x.id).orElse(null);
+        Call c = calls.ring(phone, reason, cashoutId);
+        if (!c.id.equals(before)) dialer.dial(phone);
+        return c;
     }
 
     /** An agent asked for a cash-out: ring her phone so she can approve it there. Returns the call id. */
@@ -107,7 +120,7 @@ public class VoiceFlowService {
         // A newer cash-out ring replaces an older one: refuse the old request so its agent isn't left waiting.
         calls.incoming(e164).filter(old -> old.incomingReason == Call.IncomingReason.CASHOUT_APPROVAL
                 && old.cashoutId != null && !old.cashoutId.equals(cashoutId)).ifPresent(this::refusePendingCashout);
-        return calls.ring(e164, Call.IncomingReason.CASHOUT_APPROVAL, cashoutId).id;
+        return ring(e164, Call.IncomingReason.CASHOUT_APPROVAL, cashoutId).id;
     }
 
     /**
@@ -118,7 +131,7 @@ public class VoiceFlowService {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onMoneyReceived(MoneyReceivedEvent e) {
         if (calls.onCall(e.toPhone())) return;
-        calls.ring(e.toPhone(), Call.IncomingReason.RECEIVED, null);
+        ring(e.toPhone(), Call.IncomingReason.RECEIVED, null);
     }
 
     /**
@@ -129,7 +142,7 @@ public class VoiceFlowService {
     public void onTrustedContactAlert(TrustedContactAlertEvent e) {
         String phone = PhoneNumbers.tryNormalize(e.contactPhone());
         if (phone == null || calls.onCall(phone)) return;
-        Call c = calls.ring(phone, Call.IncomingReason.HELPER_ALERT, null);
+        Call c = ring(phone, Call.IncomingReason.HELPER_ALERT, null);
         synchronized (c) {
             if (c.incomingReason == Call.IncomingReason.HELPER_ALERT && c.helperAlert == null) c.helperAlert = e;
         }
@@ -273,6 +286,15 @@ public class VoiceFlowService {
     private static Step sent(Call c, Step s) {
         c.stepId++;
         return s.withStepId(c.stepId);
+    }
+
+    /** The step the call is on now (sent again with a new stepId), e.g. for a real line that asks twice. */
+    public Step current(String callId) {
+        Call c = calls.active(callId);
+        synchronized (c) {
+            if (c.repeatable == null) throw new ApiException(HttpStatus.CONFLICT, "CALL_ENDED", "This call has ended.");
+            return sent(c, c.repeatable);
+        }
     }
 
     /** She hung up, or declined a ringing call. Safe to call twice. */
