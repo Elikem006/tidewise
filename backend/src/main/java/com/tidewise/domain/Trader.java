@@ -63,6 +63,9 @@ public class Trader {
     @Column(length = 8)
     private Language language = Language.EN;
 
+    /** Day she last got the missed-day reminder SMS, so it is sent at most once a day. */
+    private LocalDate lastNudgedOn;
+
     public Language getLanguage() {
         return language == null ? Language.EN : language;
     }

@@ -15,9 +15,13 @@ public record TideWiseProperties(
         Ussd ussd,
         Demo demo,
         Seed seed,
-        Cors cors
+        Cors cors,
+        Nudge nudge
 ) {
     public record Jwt(String secret, long ttlHours) {}
+
+    /** Missed-day SMS reminder at 18:00 Accra time. Off unless NUDGE_ENABLED=true. */
+    public record Nudge(boolean enabled) {}
 
     /** mode: "log" (store in outbox only) or "africastalking". */
     public record Sms(String mode, String atUsername, String atApiKey, String senderId, boolean sandbox) {}

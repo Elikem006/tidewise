@@ -79,6 +79,11 @@ public class SmsTemplates {
         return render(lang, count == 1 ? "sharing_stopped.one" : "sharing_stopped.many", Map.of("count", String.valueOf(count)));
     }
 
+    /** Evening reminder for a regular saver who hasn't paid today (only when NUDGE_ENABLED=true). */
+    public String nudge(Language lang, String firstName, String collectorFirstName) {
+        return render(lang, "nudge", Map.of("name", firstName, "collector", collectorFirstName, "ussd", ussd));
+    }
+
     public String pinSet(Language lang) {
         return render(lang, "pin_set", Map.of());
     }

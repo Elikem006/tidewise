@@ -35,6 +35,9 @@ services:
         value: "true"
       - key: DEMO_ENABLED
         value: "true"
+      # Missed-day SMS reminder at 18:00 Accra time (at most once per trader per day). Off for the demo.
+      - key: NUDGE_ENABLED
+        value: "false"
       # Offline-safe defaults: SMS to the outbox, simulated MoMo.
       - key: SMS_MODE
         value: log

@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SmsTemplatesTest {
 
     final SmsTemplates t = new SmsTemplates(new TideWiseProperties(null, null, null,
-            new TideWiseProperties.Ussd("*384*7788#"), null, null, null));
+            new TideWiseProperties.Ussd("*384*7788#"), null, null, null, null));
     final Instant at = Instant.parse("2026-11-29T10:05:00Z");
     final LocalDate day = LocalDate.of(2026, 12, 2);
 

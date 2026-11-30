@@ -27,7 +27,8 @@ final class SmsTexts {
             Map.entry("share_viewed", "TideWise: {lender} viewed your savings record on {when}. Not expected? Dial {ussd}, option 4 to stop sharing."),
             Map.entry("sharing_stopped.one", "TideWise: Sharing stopped. {count} share code is no longer valid. No lender can see your record now."),
             Map.entry("sharing_stopped.many", "TideWise: Sharing stopped. {count} share codes are no longer valid. No lender can see your record now."),
-            Map.entry("pin_set", "TideWise: Your PIN is set. Never tell anyone your PIN, not even your collector."),
+            Map.entry("nudge", "TideWise: {name}, we have not seen your susu payment today. Pay your collector {collector} to keep your savings and score growing. Check: {ussd}"),
+            Map.entry("pin_set","TideWise: Your PIN is set. Never tell anyone your PIN, not even your collector."),
             Map.entry("dispute_opened", "TideWise: {name} reported a problem with receipt {ref} ({amount}, {date}): {reason}. Ref {id}. Open the app to resolve it.")
     );
 
