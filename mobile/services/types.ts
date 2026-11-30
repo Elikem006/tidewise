@@ -31,6 +31,8 @@ export interface CycleView {
   fee: number;
   payoutAmount: number;
   daysLeft: number;
+  /** Set once a payout exists for this cycle. PENDING = MoMo payout sent, waiting for MTN. */
+  payoutStatus?: TxStatus | null;
 }
 
 export interface ContributionView {
@@ -78,6 +80,28 @@ export interface ScoreResult {
   summary?: string;
   tip?: string;
   factors?: ScoreFactor[];
+  /** Share of counted payments confirmed by MTN MoMo (not a score factor). Absent when nothing is counted yet. */
+  momoVerifiedPct?: number | null;
+  /** Problem reports from the trader. Payments with an open report don't count in the score. */
+  openDisputes: number;
+  totalDisputes: number;
+}
+
+export interface DisputeView {
+  id: number;
+  contributionId: number;
+  receiptCode: string;
+  amount: number;
+  method: Method;
+  paymentDate: string;
+  traderId: number;
+  traderName: string;
+  reason: 'NOT_PAID' | 'WRONG_AMOUNT' | 'OTHER';
+  reasonLabel: string;
+  status: 'OPEN' | 'RESOLVED';
+  createdAt: string;
+  resolvedAt?: string;
+  resolutionNote?: string;
 }
 
 export interface TraderDetail {

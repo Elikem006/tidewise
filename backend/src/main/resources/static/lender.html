@@ -37,6 +37,12 @@
   .score .num { font-size: clamp(4.5rem, 12vw, 7.5rem); line-height: .8; font-weight: 800; font-variation-settings: "wdth" 75; color: var(--indigo); font-variant-numeric: tabular-nums; }
   .score .num small { font-size: .3em; font-weight: 500; color: var(--muted); font-variation-settings: "wdth" 100; }
   .score .band { display: inline-block; margin-top: .5rem; padding: .3rem .75rem; border-radius: 999px; font-weight: 600; background: var(--mist); color: var(--indigo); }
+  .foot { margin: 3rem 0 2rem; padding-top: 1.2rem; border-top: 1px solid var(--mist); font-size: .95rem; color: var(--muted); }
+  .foot p { margin: .25rem 0; }
+  .foot strong { color: var(--ink); font-weight: 600; }
+  .score .trust { margin: .6rem 0 0; font-size: .95rem; color: var(--muted); }
+  .score .trust b { color: var(--ink); }
+  .score .trust .open { color: var(--kola); }
   .band-A { background: #DDEFE3 !important; color: var(--baobab) !important; }
   .band-B { background: #E3E8F7 !important; color: var(--indigo) !important; }
   .band-C { background: #FBEFD3 !important; color: #7A5205 !important; }
@@ -124,11 +130,16 @@
       </label>
       <button class="btn btn-gold" type="submit" id="go">Open record</button>
     </form>
-    <p class="hint" id="code-hint">Demo with sample data: share code <button type="button" id="demo-code">482913</button></p>
+    <p class="hint" id="code-hint">Demo with sample data: share code <button type="button" id="demo-code">482913</button>, or <button type="button" id="demo-code-dispute">615204</button> for a trader with an open dispute</p>
     <div id="error" class="error" role="alert" hidden></div>
   </section>
 
   <main id="record" class="record" hidden aria-live="polite"></main>
+
+  <footer class="foot">
+    <p><strong>TideWise never holds your money. Payments go straight to your collector's MoMo.</strong></p>
+    <p>Prototype with sample data.</p>
+  </footer>
 </div>
 
 <script>
@@ -140,11 +151,13 @@ const dShort = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', { 
 
 try { const saved = localStorage.getItem('tw-lender'); if (saved) $('#lender').value = saved; } catch (e) {}
 
-$('#demo-code').addEventListener('click', () => {
-  $('#code').value = '482913';
-  if (!$('#lender').value) $('#lender').value = 'Bonzali Rural Bank';
-  $('#code').focus();
-});
+for (const [id, code] of [['#demo-code', '482913'], ['#demo-code-dispute', '615204']]) {
+  $(id).addEventListener('click', () => {
+    $('#code').value = code;
+    if (!$('#lender').value) $('#lender').value = 'Bonzali Rural Bank';
+    $('#code').focus();
+  });
+}
 
 $('#form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -209,6 +222,12 @@ function render({ statement: s, accessExpiresAt, timesViewed }) {
   const scoreBlock = sc.enoughHistory
     ? `<div class="num">${sc.score}<small>/100</small></div><span class="band band-${sc.band}">${esc(sc.bandLabel)}</span>`
     : `<div class="num" style="font-size:3rem">New</div><span class="band">Not enough history yet</span>`;
+  const open = sc.openDisputes || 0, total = sc.totalDisputes || 0;
+  const momoLine = sc.momoVerifiedPct == null ? '' : `<p class="trust" title="Share of the counted payments that came in through MTN MoMo, so the money movement is confirmed by MTN, not only by the collector">
+      <b>${sc.momoVerifiedPct}%</b> of payments verified by MoMo</p>`;
+  const trustBlock = momoLine + `<p class="trust" title="Payments with an open dispute are left out of the score until the collector resolves them">
+      Disputes: <b class="${open > 0 ? 'open' : ''}">${open} open</b> / ${total} total</p>
+    ${open > 0 ? `<p class="trust">${open === 1 ? 'The disputed payment is' : 'Disputed payments are'} left out of the score until resolved.</p>` : ''}`;
 
   $('#record').innerHTML = `
     <section class="who" aria-label="Trader">
@@ -222,7 +241,7 @@ function render({ statement: s, accessExpiresAt, timesViewed }) {
           <div><dt>Phone</dt><dd>${esc(s.phone)}</dd></div>
         </dl>
       </div>
-      <div class="score" aria-label="TideWise score">${scoreBlock}</div>
+      <div class="score" aria-label="TideWise score">${scoreBlock}${trustBlock}</div>
     </section>
 
     <div class="card-wrap">

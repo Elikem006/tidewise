@@ -4,6 +4,7 @@ import com.tidewise.common.ApiException;
 import com.tidewise.common.Money;
 import com.tidewise.domain.*;
 import com.tidewise.repo.ContributionRepository;
+import com.tidewise.repo.PayoutRepository;
 import com.tidewise.repo.SavingsCycleRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,11 +27,14 @@ public class CycleService {
 
     private final SavingsCycleRepository cycles;
     private final ContributionRepository contributions;
+    private final PayoutRepository payouts;
     private final Clock clock;
 
-    public CycleService(SavingsCycleRepository cycles, ContributionRepository contributions, Clock clock) {
+    public CycleService(SavingsCycleRepository cycles, ContributionRepository contributions, PayoutRepository payouts,
+                        Clock clock) {
         this.cycles = cycles;
         this.contributions = contributions;
+        this.payouts = payouts;
         this.clock = clock;
     }
 
@@ -106,8 +110,11 @@ public class CycleService {
         int daysLeft = c.getStatus() == CycleStatus.OPEN
                 ? (int) Math.max(0, ChronoUnit.DAYS.between(LocalDate.now(clock), c.getEndDate()))
                 : 0;
+        // A DUE cycle may already have a payout under way (MoMo waiting for MTN): the app must not offer "Pay out" again.
+        String payoutStatus = c.getStatus() == CycleStatus.OPEN || c.getId() == null ? null
+                : payouts.findByCycleId(c.getId()).map(p -> p.getStatus().name()).orElse(null);
         return new Views.CycleView(c.getId(), c.getStartDate(), c.getEndDate(), c.getStatus().name(),
-                total, days, fee, payout, daysLeft);
+                total, days, fee, payout, daysLeft, payoutStatus);
     }
 
     /** Read-only: the open cycle if any (no rollover side effects) — used by USSD lookups. */

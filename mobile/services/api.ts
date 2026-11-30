@@ -3,6 +3,7 @@ import { clearSession, getToken } from './session';
 import type {
   AuthResponse,
   DaySummary,
+  DisputeView,
   Method,
   PayoutView,
   RecordResult,
@@ -88,8 +89,14 @@ export const api = {
     call(() => http.post<RecordResult>('/contributions', body)),
 
   contribution: (id: number) => call(() => http.get<ContributionView>(`/contributions/${id}`)),
+  /** Today's payments recorded by this collector. */
+  todaysContributions: () => call(() => http.get<ContributionView[]>('/contributions')),
   receipt: (id: number) => call(() => http.get<RecordResult>(`/contributions/${id}/receipt`)),
 
   payout: (traderId: number, method: Method) =>
     call(() => http.post<PayoutView>(`/traders/${traderId}/payout`, { method })),
+
+  disputes: (traderId: number) => call(() => http.get<DisputeView[]>('/disputes', { params: { traderId } })),
+  resolveDispute: (id: number, note: string) =>
+    call(() => http.post<DisputeView>(`/disputes/${id}/resolve`, { note })),
 };

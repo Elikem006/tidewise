@@ -8,6 +8,7 @@ import type { ContributionView, CycleView, Method, PayoutView, ScoreResult, Trad
 import { firstName, ghs, shortDate, timeOf } from '@/services/format';
 import { Screen } from '@/components/Screen';
 import { TopBar } from '@/components/TopBar';
+import { DisputesCard } from '@/components/DisputesCard';
 import { Banner, Button, Card, ProgressBar, Segmented, Skeleton, StatusPill } from '@/components/ui';
 import { colors, fonts, radius, space, type } from '@/theme';
 
@@ -97,6 +98,7 @@ export default function TraderScreen() {
   const cycle = s.currentCycle;
   const payoutCycle = due ?? cycle;
   const early = !due;
+  const payoutPending = due?.payoutStatus === 'PENDING';
   const canPayOut = !!payoutCycle && payoutCycle.totalSaved > 0;
 
   // The confirm step appears right where she tapped "Pay out", not further down the page.
@@ -160,8 +162,16 @@ export default function TraderScreen() {
           <Text style={type.small}>
             Saving since {shortDate(d.joinedOn)} · {ghs(d.totalSavedAllTime)} saved in total
           </Text>
-          <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.xs }}>
+          <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.xs, flexWrap: 'wrap' }}>
             <StatusPill status={s.todayStatus} />
+            {d.score && d.score.openDisputes > 0 ? (
+              <View style={styles.disputeBadge} accessible accessibilityLabel={`${d.score.openDisputes} open problem reports`}>
+                <Ionicons name="flag" size={16} color={colors.paper} />
+                <Text style={styles.disputeBadgeText}>
+                  {d.score.openDisputes} problem {d.score.openDisputes === 1 ? 'report' : 'reports'}
+                </Text>
+              </View>
+            ) : null}
           </View>
         </View>
 
@@ -181,12 +191,25 @@ export default function TraderScreen() {
         />
 
         {/* Payout due: make it impossible to miss */}
-        {due && !confirming ? (
+        {due && payoutPending ? (
+          // The server says a MoMo payout for this cycle is already on its way: never offer "Pay out" again.
+          <Card tone="gold" style={{ gap: space.md }}>
+            <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
+              <Ionicons name="time" size={28} color={colors.ink} />
+              <Text style={[type.heading, { flex: 1 }]}>MoMo payout on its way</Text>
+            </View>
+            <Text style={type.body}>
+              {ghs(due.payoutAmount)} was sent to {first}'s MoMo. Waiting for MTN to confirm. She gets an SMS when it lands.
+            </Text>
+            <Button title="Check again" variant="outline" size="secondary" onPress={() => load()} />
+          </Card>
+        ) : due && !confirming ? (
           <Card tone="gold" style={{ gap: space.md }}>
             <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
               <Ionicons name="wallet" size={28} color={colors.ink} />
               <Text style={[type.heading, { flex: 1 }]}>Cycle finished. Time to pay {first}.</Text>
             </View>
+            {due.payoutStatus === 'FAILED' ? <Banner tone="warning" message="The last MoMo payout failed. You can try again or pay in cash." /> : null}
             <CycleNumbers c={due} />
             <Button title={`Pay out ${ghs(due.payoutAmount)}`} variant="gold" onPress={() => setConfirming(true)} />
           </Card>
@@ -215,6 +238,8 @@ export default function TraderScreen() {
         ) : null}
 
         {confirming && early ? confirmCard : null}
+
+        <DisputesCard traderId={s.id} reloadKey={d} onResolved={() => load()} />
 
         <ScoreCard score={d.score} />
 
@@ -286,6 +311,12 @@ function ScoreCard({ score }: { score: ScoreResult | null }) {
           <Text style={type.small}>{f.detail}</Text>
         </View>
       ))}
+      {score.momoVerifiedPct != null ? (
+        <View style={styles.factorHead} accessible accessibilityLabel={`${score.momoVerifiedPct} percent of payments verified by MoMo`}>
+          <Text style={type.body}>Verified by MoMo</Text>
+          <Text style={type.bodyStrong}>{score.momoVerifiedPct}% of payments</Text>
+        </View>
+      ) : null}
       {score.tip ? (
         <View style={styles.tip}>
           <Ionicons name="bulb-outline" size={20} color="#7A5200" />
@@ -321,6 +352,16 @@ function PaymentRow({ c }: { c: ContributionView }) {
 
 const styles = StyleSheet.create({
   body: { padding: space.lg, gap: space.lg, paddingBottom: space.xxxl },
+  disputeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: space.sm + 2,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    backgroundColor: colors.kola,
+  },
+  disputeBadgeText: { fontFamily: fonts.bold, fontSize: 15, color: colors.paper },
   cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: space.xs },
   numbers: { gap: space.xs },
   num: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },

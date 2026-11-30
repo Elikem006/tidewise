@@ -41,6 +41,16 @@ Rule-based and explainable, so a loan officer can check every point. It uses the
 Bands: A Strong saver (85+), B Reliable (70–84), C Building (55–69), D Irregular (<55), or *New saver* with under ~4 weeks of history.
 It describes saving behaviour; it is not a credit decision.
 
+Alongside the score (not part of it): `momoVerifiedPct`, the share of counted payments confirmed through MTN MoMo,
+and `openDisputes` / `totalDisputes`. A payment the trader has reported on USSD (option 6) is left out of the
+score until her collector resolves the report.
+
+### USSD menu (`*384*7788#`)
+
+1 My savings (with "Day 18 of 31. Next payout ~GHS540 on 12 Dec"), 2 Last payments, 3 Check a receipt,
+4 Share with a bank (PIN), 5 My score, 6 Report a problem (receipt code, then 1 Not paid, 2 Wrong amount, 3 Other).
+Every screen is under 160 characters.
+
 ## Run it
 
 Needs Java 21. No database or API keys required.
@@ -64,7 +74,8 @@ Sample logins (all passwords `tidewise123`):
 | Adwoa Serwaa | 0244000003 | Kejetia Market, Kumasi | one day per cycle |
 
 Demo traders (with Hajia Amina): **Fatima** 0241000101 (steady saver, USSD PIN 1234), **Rahinatu** 0241000103 (irregular),
-**Sanatu** 0241000105 (new), **Rukaya** 0241001000 (MoMo always declines), **Hawa** 0241000106 (payout due).
+**Sanatu** 0241000105 (new), **Rukaya** 0241001000 (MoMo always declines), **Hawa** 0241000106 (payout due),
+**Ayishetu** 0241000102 (one open dispute, lender share code `615204`), **Memunatu** 0241000104 (one resolved dispute).
 
 Run the tests: `mvn test`. They cover the score rules, phone formats and the whole demo story: collector → SMS → USSD → share code → lender → stop sharing → payout.
 
@@ -87,17 +98,23 @@ All under `/api`, with `Authorization: Bearer <token>` except where noted.
 | POST | `/auth/register`, `/auth/login` | public; returns a token |
 | GET | `/me` | collector profile |
 | GET, POST | `/traders` | list (with today's status, cycle and score) / register a trader (sends welcome SMS) |
-| GET, PATCH | `/traders/{id}` | detail with recent payments, due cycles and score |
+| GET, PATCH | `/traders/{id}` | detail with recent payments, due cycles and score; PATCH also takes `language: EN\|DAG` (SMS language) |
 | POST | `/traders/{id}/payout` | `{method: CASH\|MOMO}`; pays out the due cycle or closes the current one early |
 | GET | `/traders/{id}/statement` | what a lender would see |
-| POST | `/contributions` | `{traderId, amount?, method: CASH\|MOMO, confirmExtra?}`; 409 `ALREADY_PAID_TODAY` guards double entry |
+| POST | `/contributions` | `{traderId, amount?, method: CASH\|MOMO, confirmExtra?}`; 409 `ALREADY_PAID_TODAY` guards double entry; 409 `MOMO_PENDING` while a MoMo payment for her is still waiting (not bypassed by `confirmExtra`) |
 | GET | `/contributions/{id}` | poll a MoMo payment until COMPLETED/FAILED |
 | GET | `/contributions/{id}/receipt` | the full receipt (cycle totals and SMS text), e.g. once MoMo completes |
 | GET | `/contributions?date=`, `/day-summary?date=` | the day's list and cash reconciliation |
+| GET | `/disputes?traderId=&status=OPEN\|RESOLVED\|ALL` | the collector's problem reports, newest first |
+| POST | `/disputes/{id}/resolve` | `{note}` (required, max 300); 409 `ALREADY_RESOLVED` |
 | POST | `/ussd` | public; Africa's Talking USSD callback (form fields) |
 | POST | `/lender/statement` | public; `{code, lenderName}`, rate-limited |
 | POST | `/momo/callback` | public; MTN callback (status is re-checked with MTN, never trusted from the body) |
 | GET | `/health`, `/demo/sms?phone=` | public; the demo outbox is only on when `DEMO_ENABLED=true` |
+
+Response fields added for the demo hardening: score `momoVerifiedPct`, `openDisputes`, `totalDisputes`; cycle
+`payoutStatus` (`PENDING`/`COMPLETED`/`FAILED` once a payout exists, so the app never offers "Pay out" twice).
+`NUDGE_ENABLED=true` turns on a missed-day reminder SMS at 18:00 Accra time (off by default).
 
 ## Project layout
 

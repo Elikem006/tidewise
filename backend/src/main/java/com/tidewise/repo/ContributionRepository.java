@@ -31,6 +31,16 @@ public interface ContributionRepository extends JpaRepository<Contribution, Long
 
     List<Contribution> findByStatusAndRecordedAtBefore(TxStatus status, Instant before);
 
+    long countByTraderIdAndStatus(Long traderId, TxStatus status);
+
+    /** Traders with at least one completed payment dated between from and to (inclusive). */
+    @Query("select distinct c.trader.id from Contribution c where c.status = com.tidewise.domain.TxStatus.COMPLETED and c.contributionDate between :from and :to")
+    java.util.Set<Long> traderIdsSavedBetween(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /** Traders with a completed or still-pending payment for this day. */
+    @Query("select distinct c.trader.id from Contribution c where c.contributionDate = :day and c.status in (com.tidewise.domain.TxStatus.COMPLETED, com.tidewise.domain.TxStatus.PENDING)")
+    java.util.Set<Long> traderIdsPaidOn(@Param("day") LocalDate day);
+
     @Query("select coalesce(sum(c.amount), 0) from Contribution c where c.cycle.id = :cycleId and c.status = com.tidewise.domain.TxStatus.COMPLETED")
     BigDecimal sumCompletedInCycle(@Param("cycleId") Long cycleId);
 

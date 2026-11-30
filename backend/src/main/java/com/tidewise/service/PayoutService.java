@@ -132,7 +132,7 @@ public class PayoutService {
         c.setClosedAt(Instant.now(clock));
         cycles.save(c);
         Trader t = p.getTrader();
-        sms.queue(t.getPhone(), "PAYOUT", templates.payout(Names.first(t.getName()), p.getNetAmount(), p.getGrossAmount(),
+        sms.queue(t.getPhone(), "PAYOUT", templates.payout(t.getLanguage(), Names.first(t.getName()), p.getNetAmount(), p.getGrossAmount(),
                 p.getFee(), p.getMethod() == PaymentMethod.MOMO, LocalDate.now(clock)));
     }
 

@@ -17,9 +17,10 @@ public final class Views {
 
     public record AuthResponse(String token, long expiresInSeconds, CollectorView collector) {}
 
+    /** payoutStatus: PENDING / COMPLETED / FAILED once a payout exists for this cycle; null otherwise. */
     public record CycleView(Long id, LocalDate startDate, LocalDate endDate, String status,
                             BigDecimal totalSaved, long daysSaved, BigDecimal fee, BigDecimal payoutAmount,
-                            int daysLeft) {}
+                            int daysLeft, String payoutStatus) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ContributionView(Long id, Long traderId, String traderName, BigDecimal amount, String method,
@@ -53,9 +54,30 @@ public final class Views {
                                int consistencyPct, int currentStreak, int longestStreak, int tenureMonths,
                                BigDecimal savedInWindow, BigDecimal avgMonthlySaved, int cyclesCompleted) {}
 
+    /**
+     * momoVerifiedPct: share of the counted payments (score window) confirmed through MTN MoMo rather than
+     * recorded as cash by the collector; null when there are none. Informational only, not a score factor.
+     * openDisputes / totalDisputes: the trader's problem reports. Payments with an OPEN report are left out
+     * of the score until the collector resolves them.
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ScoreResult(Integer score, String band, String bandLabel, boolean enoughHistory,
-                              String summary, String tip, List<ScoreFactor> factors, ScoreMetrics metrics) {}
+                              String summary, String tip, List<ScoreFactor> factors, ScoreMetrics metrics,
+                              Integer momoVerifiedPct, int openDisputes, int totalDisputes) {
+
+        public ScoreResult withDisputes(long open, long total) {
+            return new ScoreResult(score, band, bandLabel, enoughHistory, summary, tip, factors, metrics,
+                    momoVerifiedPct, (int) open, (int) total);
+        }
+    }
+
+    // ── Disputes ─────────────────────────────────────────────────────────
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record DisputeView(Long id, Long contributionId, String receiptCode, BigDecimal amount, String method,
+                              LocalDate paymentDate, Long traderId, String traderName, String reason,
+                              String reasonLabel, String status, Instant createdAt, Instant resolvedAt,
+                              String resolutionNote) {}
 
     // ── Statement (what a lender sees) ───────────────────────────────────
 

@@ -20,7 +20,9 @@ type Phase =
   | { kind: 'confirmExtra'; message: string }
   | { kind: 'waiting'; contributionId: number; startedAt: number }
   | { kind: 'failed'; reason: string }
-  | { kind: 'timeout'; contributionId: number };
+  | { kind: 'timeout'; contributionId: number }
+  /** A MoMo request from earlier is still waiting for her approval (server code MOMO_PENDING). */
+  | { kind: 'momoPending'; message: string; contributionId: number | null };
 
 export default function RecordPayment() {
   const params = useLocalSearchParams<{ id: string; name?: string }>();
@@ -94,6 +96,17 @@ export default function RecordPayment() {
       if (e instanceof ApiError && e.code === 'ALREADY_PAID_TODAY') {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
         setPhase({ kind: 'confirmExtra', message: e.message });
+      } else if (e instanceof ApiError && e.code === 'MOMO_PENDING') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+        // Find the waiting payment so "Keep waiting" can watch it again.
+        let pendingId: number | null = null;
+        try {
+          const today = await api.todaysContributions();
+          pendingId = today.find((c) => c.traderId === traderId && c.status === 'PENDING')?.id ?? null;
+        } catch {
+          // still show the message; she can go back and try later
+        }
+        setPhase({ kind: 'momoPending', message: e.message, contributionId: pendingId });
       } else if (!(e instanceof ApiError && e.kind === 'auth')) {
         setError(e instanceof ApiError ? e.message : 'Could not save. Please try again.');
         setPhase({ kind: 'form' });
@@ -314,6 +327,31 @@ export default function RecordPayment() {
                 onPress={() => submit({ confirmExtra: true })}
               />
               <Button title="Cancel" variant="outline" disabled={busy} onPress={() => setPhase({ kind: 'form' })} />
+            </Card>
+          ) : phase.kind === 'momoPending' ? (
+            <Card tone="gold" style={{ gap: space.md }}>
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                <Ionicons name="time" size={28} color="#7A5200" />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={type.bodyStrong}>MoMo payment still waiting</Text>
+                  <Text style={type.body} accessibilityLiveRegion="polite">
+                    {phase.message}
+                  </Text>
+                </View>
+              </View>
+              {/* Cancelling isn't offered: once MTN has sent the prompt, she could still approve it. */}
+              <Text style={type.small}>
+                It can't be cancelled from here. It ends by itself when {first} approves or declines it on her phone, or after
+                10 minutes. Then you can take cash.
+              </Text>
+              {phase.contributionId != null ? (
+                <Button
+                  title="Keep waiting"
+                  variant="primary"
+                  onPress={() => setPhase({ kind: 'waiting', contributionId: phase.contributionId as number, startedAt: Date.now() })}
+                />
+              ) : null}
+              <Button title="Cancel" variant="outline" onPress={() => setPhase({ kind: 'form' })} />
             </Card>
           ) : phase.kind === 'failed' ? (
             <Card tone="red" style={{ gap: space.md }}>

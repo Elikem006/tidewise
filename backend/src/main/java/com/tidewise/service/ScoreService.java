@@ -2,6 +2,7 @@ package com.tidewise.service;
 
 import com.tidewise.common.Money;
 import com.tidewise.domain.Contribution;
+import com.tidewise.domain.PaymentMethod;
 import com.tidewise.domain.Trader;
 import com.tidewise.domain.TxStatus;
 import com.tidewise.repo.ContributionRepository;
@@ -38,11 +39,13 @@ public class ScoreService {
 
     private final ContributionRepository contributions;
     private final CycleService cycles;
+    private final DisputeService disputes;
     private final Clock clock;
 
-    public ScoreService(ContributionRepository contributions, CycleService cycles, Clock clock) {
+    public ScoreService(ContributionRepository contributions, CycleService cycles, DisputeService disputes, Clock clock) {
         this.contributions = contributions;
         this.cycles = cycles;
+        this.disputes = disputes;
         this.clock = clock;
     }
 
@@ -51,7 +54,15 @@ public class ScoreService {
         LocalDate start = max(t.getJoinedOn(), today.minusDays(WINDOW_DAYS - 1));
         List<Contribution> list = contributions.findByTraderIdAndStatusAndContributionDateBetweenOrderByContributionDateAsc(
                 t.getId(), TxStatus.COMPLETED, start, today);
-        return compute(t.getJoinedOn(), start, today, list, cycles.completedCount(t.getId()));
+        List<Contribution> counted = withoutDisputed(list, disputes.openPaymentIds(t.getId()));
+        return compute(t.getJoinedOn(), start, today, counted, cycles.completedCount(t.getId()))
+                .withDisputes(disputes.openCount(t.getId()), disputes.totalCount(t.getId()));
+    }
+
+    /** A payment the trader has reported (OPEN dispute) doesn't count until the collector resolves it. */
+    static List<Contribution> withoutDisputed(List<Contribution> list, Set<Long> disputedIds) {
+        if (disputedIds == null || disputedIds.isEmpty()) return list;
+        return list.stream().filter(c -> !disputedIds.contains(c.getId())).toList();
     }
 
     /** Pure function of the inputs, so it is easy to unit test. */
@@ -157,7 +168,20 @@ public class ScoreService {
 
         Views.ScoreMetrics metrics = new Views.ScoreMetrics(start, today, marketDays.size(), daysSaved, consistencyPct,
                 current, longest, tenureMonths, savedInWindow, avgMonthly, cyclesCompleted);
-        return new Views.ScoreResult(enough ? score : null, band, label, enough, summary, tip, factors, metrics);
+        return new Views.ScoreResult(enough ? score : null, band, label, enough, summary, tip, factors, metrics,
+                momoVerifiedPct(completed), 0, 0);
+    }
+
+    /**
+     * Share of counted payments confirmed by MTN MoMo (the money really moved, with a MoMo reference),
+     * as opposed to cash entries only the collector vouches for. null when nothing is counted yet.
+     */
+    static Integer momoVerifiedPct(List<Contribution> counted) {
+        if (counted.isEmpty()) return null;
+        long momo = counted.stream()
+                .filter(c -> c.getMethod() == PaymentMethod.MOMO && c.getMomoReferenceId() != null)
+                .count();
+        return (int) Math.round(100.0 * momo / counted.size());
     }
 
     static List<LocalDate> marketDays(LocalDate from, LocalDate to, Set<LocalDate> savedDays) {

@@ -54,4 +54,19 @@ public class Trader {
 
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
+
+    /**
+     * Language for her SMS. Nullable column so existing databases upgrade cleanly (ddl-auto=update);
+     * a missing value always means English.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 8)
+    private Language language = Language.EN;
+
+    /** Day she last got the missed-day reminder SMS, so it is sent at most once a day. */
+    private LocalDate lastNudgedOn;
+
+    public Language getLanguage() {
+        return language == null ? Language.EN : language;
+    }
 }

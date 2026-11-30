@@ -71,6 +71,15 @@ public class ContributionService {
         // Guard against the most common paper-card dispute: the same day recorded twice.
         List<Contribution> already = repo.findByTraderIdAndContributionDateAndStatusIn(
                 trader.getId(), today, List.of(TxStatus.COMPLETED, TxStatus.PENDING));
+        // A MoMo request still waiting for her approval: taking cash now could charge her twice,
+        // so this is blocked even with confirmExtra. It resolves when she approves or declines,
+        // or after 10 minutes (it can't be cancelled on MTN's side once sent).
+        Contribution waiting = already.stream().filter(c -> c.getStatus() == TxStatus.PENDING).findFirst().orElse(null);
+        if (waiting != null) {
+            throw ApiException.conflict("MOMO_PENDING", Names.first(trader.getName()) + "'s MoMo payment of "
+                    + Money.ghs(waiting.getAmount()) + " is still waiting for her approval. Wait for it to finish before"
+                    + " recording another payment.");
+        }
         if (!already.isEmpty() && !Boolean.TRUE.equals(req.confirmExtra())) {
             BigDecimal paid = already.stream().map(Contribution::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
             throw ApiException.conflict("ALREADY_PAID_TODAY", Names.first(trader.getName()) + " has already paid "
@@ -185,7 +194,7 @@ public class ContributionService {
         c.setStatus(TxStatus.FAILED);
         c.setFailureReason(reason);
         repo.save(c);
-        sms.queue(c.getTrader().getPhone(), "MOMO_FAILED", templates.momoFailed(Names.first(c.getTrader().getName()), c.getAmount()));
+        sms.queue(c.getTrader().getPhone(), "MOMO_FAILED", templates.momoFailed(c.getTrader().getLanguage(), Names.first(c.getTrader().getName()), c.getAmount()));
     }
 
     private void sendReceipt(Contribution c) {
@@ -194,9 +203,11 @@ public class ContributionService {
 
     private String receiptText(Contribution c) {
         Views.CycleView cv = cycles.view(c.getCycle());
-        return templates.receipt(Names.first(c.getTrader().getName()), c.getAmount(), c.getMethod() == PaymentMethod.MOMO,
+        // Her very first completed payment: this receipt also says that TideWise never holds her money.
+        boolean firstEver = repo.countByTraderIdAndStatus(c.getTrader().getId(), TxStatus.COMPLETED) == 1;
+        return templates.receipt(c.getTrader().getLanguage(), Names.first(c.getTrader().getName()), c.getAmount(), c.getMethod() == PaymentMethod.MOMO,
                 c.getRecordedAt(), cv.totalSaved(), cv.daysSaved(), c.getReceiptCode(),
-                Names.first(c.getCollector().getName()));
+                Names.first(c.getCollector().getName()), firstEver);
     }
 
     private String uniqueReceipt() {

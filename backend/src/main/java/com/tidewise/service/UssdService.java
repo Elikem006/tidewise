@@ -6,6 +6,7 @@ import com.tidewise.common.PhoneNumbers;
 import com.tidewise.common.RateLimiter;
 import com.tidewise.domain.*;
 import com.tidewise.repo.ContributionRepository;
+import com.tidewise.repo.PayoutRepository;
 import com.tidewise.repo.TraderRepository;
 import com.tidewise.sms.SmsService;
 import com.tidewise.sms.SmsTemplates;
@@ -13,53 +14,65 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 /**
  * The trader's side of TideWise, on any phone. Africa's Talking sends the whole input path
  * so far in "text" (e.g. "4*1*1234*2"), and we answer "CON ..." (keep the session open)
- * or "END ..." (close it). Screens stay under 182 characters, the USSD limit.
+ * or "END ..." (close it). Every screen stays under 160 characters (one SMS-sized page on any phone).
  *
  *   1 My savings      — this cycle's total, fee and payout date
  *   2 Last payments   — last 5 payments with receipt codes
  *   3 Check a receipt — confirms a receipt code is real (stops fake or missing entries)
  *   4 Share with bank — PIN-protected: create a share code, stop sharing, see who viewed
  *   5 My score        — TideWise score and one tip
+ *   6 Report a problem — dispute one payment by its receipt code; the collector is told by SMS
  */
 @Service
 public class UssdService {
 
-    private static final int MAX_LEN = 182;
+    /** Screens must stay under 160 characters, including the "CON "/"END " prefix. */
+    static final int MAX_LEN = 159;
     private static final int PIN_MAX_FAILURES = 3;
     private static final long PIN_LOCK_MS = Duration.ofMinutes(30).toMillis();
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM");
+    private static final DateTimeFormatter PAYOUT_DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
     private static final DateTimeFormatter DAY_TIME = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.of("Africa/Accra"));
 
     private final TraderRepository traders;
     private final ContributionRepository contributions;
+    private final PayoutRepository payouts;
     private final CycleService cycles;
     private final ScoreService scores;
     private final ShareService shares;
+    private final DisputeService disputes;
     private final SmsService sms;
     private final SmsTemplates templates;
     private final PasswordEncoder encoder;
     private final RateLimiter limiter;
     private final Clock clock;
 
-    public UssdService(TraderRepository traders, ContributionRepository contributions, CycleService cycles,
-                       ScoreService scores, ShareService shares, SmsService sms, SmsTemplates templates,
+    public UssdService(TraderRepository traders, ContributionRepository contributions, PayoutRepository payouts, CycleService cycles,
+                       ScoreService scores, ShareService shares, DisputeService disputes, SmsService sms, SmsTemplates templates,
                        PasswordEncoder encoder, RateLimiter limiter, Clock clock) {
         this.traders = traders;
         this.contributions = contributions;
+        this.payouts = payouts;
         this.cycles = cycles;
         this.scores = scores;
         this.shares = shares;
+        this.disputes = disputes;
         this.sms = sms;
         this.templates = templates;
         this.encoder = encoder;
@@ -86,33 +99,74 @@ public class UssdService {
             case "3" -> receipt(t, in);
             case "4" -> sharing(t, in);
             case "5" -> score(t);
+            case "6" -> report(t, in);
             default -> end("Invalid choice. Please dial again.");
         };
     }
 
     private String mainMenu(Trader t) {
-        return con("TideWise Susu - " + Names.first(t.getName()) + "\n1. My savings\n2. Last payments\n3. Check a receipt\n4. Share with a bank\n5. My score");
+        return con("TideWise Susu - " + Names.first(t.getName()) + "\n1. My savings\n2. Last payments\n3. Check a receipt\n4. Share with a bank\n5. My score\n6. Report a problem");
     }
 
     // ── 1. Balance ──────────────────────────────────────────────────────
 
     private String balance(Trader t) {
         StringBuilder sb = new StringBuilder();
+        LocalDate today = LocalDate.now(clock);
         Optional<SavingsCycle> open = cycles.currentOpen(t.getId());
         if (open.isPresent()) {
             Views.CycleView v = cycles.view(open.get());
-            sb.append("This cycle (").append(DAY.format(v.startDate())).append("-").append(DAY.format(v.endDate())).append("):\n")
-              .append("Saved ").append(Money.ghsShort(v.totalSaved())).append(" in ").append(v.daysSaved()).append(" days\n")
-              .append("Fee ").append(Money.ghsShort(v.fee())).append("\n")
-              .append("You get ").append(Money.ghsShort(v.payoutAmount())).append(" on ").append(DAY.format(v.endDate()));
+            sb.append("Cycle ").append(DAY.format(v.startDate())).append("-").append(DAY.format(v.endDate())).append(": ");
+            if (v.totalSaved().signum() == 0) sb.append("nothing saved yet");
+            else sb.append(Money.ghsShort(v.totalSaved())).append(" in ").append(v.daysSaved())
+                    .append(v.daysSaved() == 1 ? " day" : " days").append(", fee ").append(Money.ghsShort(v.fee()));
+            boolean paidToday = !contributions.findByTraderIdAndContributionDateAndStatusIn(
+                    t.getId(), today, List.of(TxStatus.COMPLETED, TxStatus.PENDING)).isEmpty();
+            sb.append("\n").append(nextPayoutLine(today, v.startDate(), v.endDate(), v.totalSaved(), t.getDailyAmount(),
+                    paidToday, total -> cycles.feeFor(t, total)));
         }
-        List<SavingsCycle> due = cycles.due(t.getId());
-        if (!due.isEmpty()) {
-            var total = due.stream().map(c -> c.getPayoutAmount()).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
-            sb.append(sb.isEmpty() ? "" : "\n").append("Ready to collect: ").append(Money.ghsShort(total)).append(". Ask your collector.");
+        // Finished cycles: either waiting for the collector, or a MoMo payout already on its way.
+        BigDecimal ready = BigDecimal.ZERO, sending = BigDecimal.ZERO;
+        for (SavingsCycle c : cycles.due(t.getId())) {
+            boolean inProgress = payouts.findByCycleId(c.getId()).map(p -> p.getStatus() == TxStatus.PENDING).orElse(false);
+            if (inProgress) sending = sending.add(c.getPayoutAmount());
+            else ready = ready.add(c.getPayoutAmount());
+        }
+        if (sending.signum() > 0) {
+            sb.append(sb.isEmpty() ? "" : "\n").append("Payout ").append(Money.ghsShort(sending)).append(" is on its way to your MoMo.");
+        }
+        if (ready.signum() > 0) {
+            sb.append(sb.isEmpty() ? "" : "\n").append("Ready to collect: ").append(Money.ghsShort(ready)).append(". Ask your collector.");
         }
         if (sb.isEmpty()) sb.append("No savings recorded yet.");
         return end(sb.toString());
+    }
+
+    /**
+     * "Day 18 of 31. Next payout ~GHS540 on 12 Dec": where she is in the cycle and what she gets at the end
+     * if she keeps paying her daily amount every remaining market day (Mon-Sat), after the collector's fee.
+     */
+    static String nextPayoutLine(LocalDate today, LocalDate start, LocalDate end, BigDecimal saved, BigDecimal daily,
+                                 boolean paidToday, UnaryOperator<BigDecimal> feeFor) {
+        int len = (int) ChronoUnit.DAYS.between(start, end) + 1;
+        int day = (int) Math.max(1, Math.min(len, ChronoUnit.DAYS.between(start, today) + 1));
+        int marketDaysLeft = 0;
+        for (LocalDate d = today; !d.isAfter(end); d = d.plusDays(1)) {
+            if (d.getDayOfWeek() == DayOfWeek.SUNDAY) continue;
+            if (d.equals(today) && paidToday) continue;
+            marketDaysLeft++;
+        }
+        BigDecimal gross = saved.add(daily.multiply(BigDecimal.valueOf(marketDaysLeft)));
+        BigDecimal net = gross.subtract(feeFor.apply(gross)).max(BigDecimal.ZERO);
+        String when = PAYOUT_DAY.format(end);
+        if (saved.signum() == 0) {
+            return "Day " + day + " of " + len + ". Save " + Money.ghsShort(daily) + " a day for ~" + Money.ghsShort(net) + " on " + when;
+        }
+        if (marketDaysLeft == 0) {
+            return (today.equals(end) ? "Last day of cycle. " : "Day " + day + " of " + len + ". ")
+                    + "Payout " + Money.ghsShort(net) + " on " + when;
+        }
+        return "Day " + day + " of " + len + ". Next payout ~" + Money.ghsShort(net) + " on " + when;
     }
 
     // ── 2. Recent payments ──────────────────────────────────────────────
@@ -191,7 +245,7 @@ public class UssdService {
         if (!in[1].equals(in[2])) return end("The PINs did not match. Please dial again.");
         t.setPinHash(encoder.encode(in[1]));
         traders.save(t);
-        sms.queue(t.getPhone(), "PIN_SET", templates.pinSet());
+        sms.queue(t.getPhone(), "PIN_SET", templates.pinSet(t.getLanguage()));
         return end("PIN saved. Dial again and choose 4 to share your record with a bank.");
     }
 
@@ -214,8 +268,56 @@ public class UssdService {
     private String score(Trader t) {
         Views.ScoreResult s = scores.score(t);
         if (!s.enoughHistory()) return end("Your TideWise score is not ready yet. " + s.tip());
-        return end("TideWise score: " + s.score() + "/100\n" + s.bandLabel() + "\nSaved on " + s.metrics().consistencyPct()
-                + "% of market days.\nTip: " + s.tip());
+        return end(scoreScreen(s));
+    }
+
+    /** Kept under 160 characters even with the longest band label and tip. */
+    static String scoreScreen(Views.ScoreResult s) {
+        return "Score " + s.score() + "/100: " + s.bandLabel()
+                + "\nSaved " + s.metrics().consistencyPct() + "% of market days"
+                + (s.momoVerifiedPct() == null ? "" : "\n" + s.momoVerifiedPct() + "% verified by MoMo")
+                + "\nTip: " + s.tip();
+    }
+
+    // ── 6. Report a problem (dispute a payment) ─────────────────────────
+
+    private String report(Trader t, String[] in) {
+        String limitReached = "You already have " + DisputeService.MAX_OPEN_PER_TRADER
+                + " open reports. Your collector must resolve one before you report another.";
+        if (in.length == 1) {
+            if (disputes.openCount(t.getId()) >= DisputeService.MAX_OPEN_PER_TRADER) return end(limitReached);
+            return con("Report a problem\nEnter the receipt code from your SMS\n(e.g. TW7K3P9):");
+        }
+        String code = Codes.cleanReceipt(in[1]);
+        if (code.isEmpty()) return end("No receipt code entered. Please dial again.");
+        Optional<Contribution> found = contributions.findByReceiptCode(code);
+        // Only her own receipts: a code never reveals or touches someone else's payment.
+        if (found.isEmpty() || !found.get().getTrader().getId().equals(t.getId())) {
+            return end("Receipt " + code + " is not on your account. Check the code in your SMS and dial again.");
+        }
+        Contribution c = found.get();
+        Optional<Dispute> existing = disputes.openFor(c.getId());
+        if (existing.isPresent()) {
+            return end("You already reported " + code + ". Ref " + existing.get().getId() + ". Your collector has been told.");
+        }
+        if (disputes.openCount(t.getId()) >= DisputeService.MAX_OPEN_PER_TRADER) return end(limitReached);
+        if (in.length == 2) {
+            return con(code + ": " + Money.ghsShort(c.getAmount()) + " on " + DAY.format(c.getContributionDate())
+                    + "\nWhat is wrong?\n1. Not paid\n2. Wrong amount\n3. Other");
+        }
+        Dispute.Reason reason = switch (in[2]) {
+            case "1" -> Dispute.Reason.NOT_PAID;
+            case "2" -> Dispute.Reason.WRONG_AMOUNT;
+            case "3" -> Dispute.Reason.OTHER;
+            default -> null;
+        };
+        if (reason == null) return end("Invalid choice. Please dial again.");
+        try {
+            Dispute d = disputes.open(t, c, reason);
+            return end("Report sent. Ref " + d.getId() + ".");
+        } catch (com.tidewise.common.ApiException e) {
+            return end(e.getMessage() + " Please dial again later.");
+        }
     }
 
     // ── helpers ─────────────────────────────────────────────────────────
