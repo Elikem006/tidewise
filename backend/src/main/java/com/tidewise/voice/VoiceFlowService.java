@@ -125,6 +125,11 @@ public class VoiceFlowService {
             requireCurrent(c, stepId);
             c.timeouts = 0;
             String k = digits == null ? "" : digits.trim();
+            boolean expectStrayHash = c.strayHash;
+            c.strayHash = false;
+            if (expectStrayHash && k.equals("#")) return sent(c, quiet(c));
+            if (c.state == CallState.PRACTICE_OFFER || c.state == CallState.PRACTICE) return sent(c, handle(c, k));
+            c.strayHash = autoSent(c, k);
             if (k.equals("*")) return sent(c, repeat(c));
             if (k.equals("0") && MENUS.contains(c.state)) return sent(c, help(c));
             return sent(c, handle(c, k));
@@ -143,7 +148,11 @@ public class VoiceFlowService {
                 throw new ApiException(HttpStatus.CONFLICT, "NOT_ANSWERED", "Answer the call first.");
             }
             requireCurrent(c, stepId);
+            c.strayHash = false;
             c.timeouts++;
+            if (c.state == CallState.PRACTICE_OFFER || (c.state == CallState.PRACTICE && c.timeouts >= 2)) {
+                return sent(c, afterPractice(c, List.of()));   // silence skips practice; never a hang-up
+            }
             if (c.repeatable == null || c.timeouts >= 3) {
                 refusePendingCashout(c); // silence is never a yes
                 return sent(c, goodbye(c, "common.timeout_goodbye"));
@@ -165,6 +174,23 @@ public class VoiceFlowService {
             throw new ApiException(HttpStatus.CONFLICT, "STALE_STEP",
                     "That was for an earlier prompt. Use the latest step (stepId " + c.stepId + ").");
         }
+    }
+
+    /**
+     * Was this a typed entry sent automatically at its last digit? (A full 10-digit number or 4-digit PIN, no #.)
+     * Then a lone # right after it is the "then press hash" she was told to press, and is ignored once.
+     */
+    private static boolean autoSent(Call c, String k) {
+        if (c.repeatable == null || c.repeatable.input() == null) return false;
+        Step.Input in = c.repeatable.input();
+        return "#".equals(in.finishOnKey()) && k.matches("\\d+") && k.length() == in.maxDigits();
+    }
+
+    /** The same prompt, nothing new to say: for a stray # the phone should simply wait. */
+    private static Step quiet(Call c) {
+        if (c.repeatable == null) return new Step(c.id, c.state.name(), c.lang, List.of(), null, false);
+        Step r = c.repeatable;
+        return new Step(r.callId(), r.state(), r.lang(), List.of(), r.input(), false);
     }
 
     /** Every Step leaves through here, with a new stepId. */
@@ -189,6 +215,8 @@ public class VoiceFlowService {
     private Step handle(Call c, String keys) {
         return switch (c.state) {
             case LANGUAGE_FIRST -> firstLanguageKey(c, keys);
+            case PRACTICE_OFFER -> startPractice(c);
+            case PRACTICE -> practiceKey(c, keys);
             case MAIN_MENU -> mainMenuKey(c, keys);
             case BALANCE, HISTORY -> infoKey(c, keys);
             case SEND_NUMBER -> sendNumber(c, keys);
@@ -219,8 +247,13 @@ public class VoiceFlowService {
 
     /** "Welcome, Zuweira. Press star to repeat..." then the main menu. The key hint is said once per call. */
     private Step greeted(Call c, String firstName) {
-        List<Step.Say> lead = new ArrayList<>(List.of(prompts.say("main.welcome", Map.of("name", firstName)),
-                prompts.say("main.keys")));
+        return greeted(c, firstName, true);
+    }
+
+    /** keysHint false right after a finished practice, which has just said the same thing. */
+    private Step greeted(Call c, String firstName, boolean keysHint) {
+        List<Step.Say> lead = new ArrayList<>(List.of(prompts.say("main.welcome", Map.of("name", firstName))));
+        if (keysHint) lead.add(prompts.say("main.keys"));
         wallets.held(c.phone).stream().findFirst().ifPresent(h -> lead.add(prompts.say("main.pending",
                 Map.of("amount", Prompts.amount(h.amount()), "name", h.toName()))));
         return mainMenu(c, lead);
@@ -498,7 +531,52 @@ public class VoiceFlowService {
         if (lang == null) return invalid(c);
         wallets.setLanguage(c.phone, lang);
         c.lang = lang.name().toLowerCase();
-        return greeted(c, wallets.find(c.phone).map(WalletService.WalletView::firstName).orElse(""));
+        return step(c, CallState.PRACTICE_OFFER, List.of(prompts.say("practice.offer")), Step.Input.offer());
+    }
+
+    // ── Keypad practice (first call only; no money, no PIN) ───────────
+
+    /** key she must press, prompt key, and how the key is said back */
+    private static final String[][] LESSONS = {
+            {"5", "practice.5"}, {"2", "practice.2"}, {"1", "practice.1"},
+            {"0", "practice.0"}, {"*", "practice.star"}, {"#", "practice.hash"}
+    };
+
+    private Step startPractice(Call c) {
+        c.lesson = 0;
+        c.practiceWrong = 0;
+        return withLeadIn(lesson(c), List.of(prompts.say("practice.intro")));
+    }
+
+    private Step lesson(Call c) {
+        return step(c, CallState.PRACTICE, List.of(prompts.say(LESSONS[c.lesson][1])), Step.Input.menu());
+    }
+
+    private Step practiceKey(Call c, String k) {
+        boolean right = k.equals(LESSONS[c.lesson][0]);
+        if (!right && ++c.practiceWrong < 3) {
+            return withLeadIn(c.repeatable, List.of(prompts.say("practice.wrong", Map.of("key", keyName(k)))));
+        }
+        Step.Say word = prompts.say(right ? "practice.good" : "practice.later");
+        c.practiceWrong = 0;
+        if (++c.lesson < LESSONS.length) return withLeadIn(lesson(c), List.of(word));
+        return afterPractice(c, List.of(word, prompts.say("practice.done")));
+    }
+
+    /** Practice is over (done or skipped): the usual welcome and main menu. */
+    private Step afterPractice(Call c, List<Step.Say> leadIn) {
+        boolean finished = !leadIn.isEmpty();
+        Step menu = greeted(c, wallets.find(c.phone).map(WalletService.WalletView::firstName).orElse(""), !finished);
+        return withLeadIn(menu, leadIn);
+    }
+
+    private static String keyName(String k) {
+        return switch (k) {
+            case "*" -> "star";
+            case "#" -> "hash";
+            case "" -> "nothing";
+            default -> k;
+        };
     }
 
     private Step languageKey(Call c, String k) {

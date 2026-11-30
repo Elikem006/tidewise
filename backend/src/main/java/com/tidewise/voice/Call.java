@@ -30,6 +30,14 @@ final class Call {
     int stepId;
     /** Wrong keys in a row on the current prompt; the third adds the help. */
     int wrongKeys;
+    /**
+     * True after a typed entry was sent automatically at its last digit (no #). The prompt said "then press hash",
+     * so a lone # may follow: it belongs to the entry just sent, not to the next prompt, and is ignored once.
+     */
+    boolean strayHash;
+    /** Keypad practice: which lesson, and wrong tries on it. */
+    int lesson;
+    int practiceWrong;
     /** The last step without any one-off feedback ("Sorry, that key..."), for 9 = repeat and for timeouts. */
     Step repeatable;
 
