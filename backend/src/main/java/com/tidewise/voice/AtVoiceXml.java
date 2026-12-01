@@ -33,7 +33,10 @@ public class AtVoiceXml {
             Step.Input in = s.input();
             String callback = base + "/api/voice/at/" + s.callId() + "/input?stepId=" + s.stepId();
             String timeout = base + "/api/voice/at/" + s.callId() + "/timeout?stepId=" + s.stepId();
-            x.append("<GetDigits numDigits=\"").append(in.maxDigits())
+            // A number or amount ("... then press hash") waits for the #: if AT sent it at the last digit, the # she
+            // was told to press would interrupt the next prompt. The PIN's prompt never asks for #, so it goes at 4.
+            int numDigits = "#".equals(in.finishOnKey()) && !in.secret() ? in.maxDigits() + 1 : in.maxDigits();
+            x.append("<GetDigits numDigits=\"").append(numDigits)
                     .append("\" timeout=\"").append(in.timeoutSec())
                     .append("\" finishOnKey=\"#\" callbackUrl=\"").append(esc(callback)).append("\">")
                     .append(prompts)

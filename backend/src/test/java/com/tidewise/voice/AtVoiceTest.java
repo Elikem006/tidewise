@@ -31,7 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** The Africa's Talking voice webhook, driven by simulated AT requests (no AT account needed). */
-@SpringBootTest
+@SpringBootTest(properties = {"tidewise.voice.mode=africastalking", "tidewise.voice.at-number=+233302000000"})
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class AtVoiceTest {
@@ -164,8 +164,30 @@ class AtVoiceTest {
     }
 
     @Test
-    void anUnusableCallerEndsPolitely() throws Exception {
-        assertThat(inbound("ATs7", "not-a-number")).isEqualTo("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response/>");
+    void anUnusableCallerHearsSorryThenTheCallEnds() throws Exception {
+        assertThat(inbound("ATs7", "not-a-number")).isEqualTo("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response>"
+                + "<Say playBeep=\"false\">Sorry, something went wrong. Please try again later.</Say></Response>");
+    }
+
+    @Test
+    void aNumberOrAmountWaitsForTheHashButThePinGoesAtItsFourthDigit() throws Exception {
+        String number = press(inbound("ATs8", "+233245100001"), "2");
+        assertThat(number).contains("<GetDigits numDigits=\"11\" timeout=\"20\" finishOnKey=\"#\"");   // 10 + room for the #
+        String amount = press(number, "0245100003");
+        assertThat(amount).contains("<GetDigits numDigits=\"6\"");
+        String pin = press(press(amount, "30"), "1");
+        assertThat(pin).contains("<GetDigits numDigits=\"4\"");                                    // no # asked for
+    }
+
+    @Test
+    void anOutboundCallFindsHerWhicheverFieldHerNumberIsIn() throws Exception {
+        long kofi = agents.findAllByOrderByIdAsc().get(0).getId();
+        mvc.perform(post("/api/agent/cashouts").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"agentId\":" + kofi + ",\"customerPhone\":\"" + HERO_PHONE + "\",\"amount\":50}")).andExpect(status().isCreated());
+        // her number in callerNumber, ours in destinationNumber (the other way round from theStageCashOutOnARealLine)
+        String xml = at("/api/voice/at", "sessionId", "ATs9", "isActive", "1", "direction", "Outbound",
+                "callerNumber", "+233245100001", "destinationNumber", "+233302000000");
+        assertThat(spoken(xml)).startsWith("Kofi at Aboabo Market wants to give you 50 cedis cash.");
     }
 
     // ── the XML itself ──

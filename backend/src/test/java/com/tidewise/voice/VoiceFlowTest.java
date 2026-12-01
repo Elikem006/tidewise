@@ -323,6 +323,14 @@ class VoiceFlowTest {
     }
 
     @Test
+    void theAfricasTalkingWebhookDoesNotExistInBrowserMode() throws Exception {
+        // Only with VOICE_MODE=africastalking: otherwise nobody could use it to answer a call ringing for someone else
+        mvc.perform(post("/api/voice/at").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("sessionId", "x").param("isActive", "1").param("direction", "Outbound")
+                .param("destinationNumber", HERO_PHONE)).andExpect(status().isNotFound());
+    }
+
+    @Test
     void unknownAndEndedCallsUseTheErrorShape() throws Exception {
         JsonNode e = send(post("/api/voice/calls/c_nope/input").contentType(MediaType.APPLICATION_JSON).content("{\"digits\":\"1\"}"), 404);
         assertThat(e.get("success").asBoolean()).isFalse();
