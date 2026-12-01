@@ -31,7 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** The Africa's Talking voice webhook, driven by simulated AT requests (no AT account needed). */
-@SpringBootTest
+@SpringBootTest(properties = {"tidewise.voice.mode=africastalking", "tidewise.voice.at-number=+233302000000"})
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class AtVoiceTest {
@@ -164,8 +164,30 @@ class AtVoiceTest {
     }
 
     @Test
-    void anUnusableCallerEndsPolitely() throws Exception {
-        assertThat(inbound("ATs7", "not-a-number")).isEqualTo("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response/>");
+    void anUnusableCallerHearsSorryThenTheCallEnds() throws Exception {
+        assertThat(inbound("ATs7", "not-a-number")).isEqualTo("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response>"
+                + "<Say playBeep=\"false\">Sorry, something went wrong. Please try again later.</Say></Response>");
+    }
+
+    @Test
+    void aNumberOrAmountWaitsForTheHashButThePinGoesAtItsFourthDigit() throws Exception {
+        String number = press(inbound("ATs8", "+233245100001"), "2");
+        assertThat(number).contains("<GetDigits numDigits=\"11\" timeout=\"20\" finishOnKey=\"#\"");   // 10 + room for the #
+        String amount = press(number, "0245100003");
+        assertThat(amount).contains("<GetDigits numDigits=\"6\"");
+        String pin = press(press(amount, "30"), "1");
+        assertThat(pin).contains("<GetDigits numDigits=\"4\"");                                    // no # asked for
+    }
+
+    @Test
+    void anOutboundCallFindsHerWhicheverFieldHerNumberIsIn() throws Exception {
+        long kofi = agents.findAllByOrderByIdAsc().get(0).getId();
+        mvc.perform(post("/api/agent/cashouts").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"agentId\":" + kofi + ",\"customerPhone\":\"" + HERO_PHONE + "\",\"amount\":50}")).andExpect(status().isCreated());
+        // her number in callerNumber, ours in destinationNumber (the other way round from theStageCashOutOnARealLine)
+        String xml = at("/api/voice/at", "sessionId", "ATs9", "isActive", "1", "direction", "Outbound",
+                "callerNumber", "+233245100001", "destinationNumber", "+233302000000");
+        assertThat(spoken(xml)).startsWith("Kofi at Aboabo Market wants to give you 50 cedis cash.");
     }
 
     // ── the XML itself ──
@@ -181,15 +203,13 @@ class AtVoiceTest {
 
     @Test
     void recordedPiecesPlayAroundTheSpokenValues() {
-        Step.Say notes = new Step.Say("cashout.notes", "You will get one 50-cedi note.", List.of(
-                new Step.Part("cashout.notes.1", "You will get"),
-                new Step.Part(null, "one 50-cedi note", null, List.of(new CashNotes.NoteCount(50, 1))),
-                new Step.Part("cashout.notes.2", ".")));
+        // Exactly what the backend sends for cash-out notes: one recorded piece, then the value (no piece for the ".")
+        Step.Say notes = new Prompts(Map.of()).say("cashout.notes",
+                Map.of("notes", new Prompts.Notes(List.of(new CashNotes.NoteCount(50, 1)), "one 50-cedi note")));
         Step s = new Step("c_x", "CASHOUT_READBACK", "dag", List.of(notes), null, true, 1);
         assertThat(xml.render(s, "https://tw.example")).isEqualTo("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response>"
                 + "<Play url=\"https://tw.example/voice/dag/cashout.notes.1.mp3\"/>"
-                + "<Say playBeep=\"false\">one 50-cedi note</Say>"
-                + "<Play url=\"https://tw.example/voice/dag/cashout.notes.2.mp3\"/></Response>");
+                + "<Say playBeep=\"false\">one 50-cedi note</Say></Response>");
         // English has no recording of those pieces: the whole sentence is spoken
         Step en = new Step("c_x", "CASHOUT_READBACK", "en", List.of(notes), null, true, 1);
         assertThat(xml.render(en, "https://tw.example")).contains("<Say playBeep=\"false\">You will get one 50-cedi note.</Say>");

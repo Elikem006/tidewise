@@ -2,6 +2,7 @@ package com.tidewise.voice;
 
 import com.tidewise.common.ApiException;
 import com.tidewise.common.PhoneNumbers;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -20,24 +21,31 @@ import java.util.concurrent.ConcurrentHashMap;
  * Key presses and silences come back on the URLs inside the XML ({@code /input}, {@code /timeout}), with the
  * stepId, so the stale-step protection works here too.
  *
- * PROTOTYPE: public like the rest of /api/voice. A real deployment would also check the request comes from AT.
+ * Only exists when VOICE_MODE=africastalking: in browser mode (the demo) nobody can post to it, so nobody can
+ * answer a call ringing for someone else through it.
+ *
+ * PROTOTYPE: public like the rest of /api/voice. A real deployment would also check the request comes from AT
+ * (a shared secret in the callback URL).
  */
 @RestController
+@ConditionalOnProperty(name = "tidewise.voice.mode", havingValue = "africastalking")
 public class AtVoiceController {
 
     private final VoiceFlowService flow;
     private final AtVoiceXml xml;
     private final VoiceProperties props;
+    private final Prompts prompts;
 
     /** AT sessionId → our callId */
     private final Map<String, String> sessions = new ConcurrentHashMap<>();
     /** our callId → the last Step sent, to send again if AT asks with an old stepId, and to read its input */
     private final Map<String, Step> last = new ConcurrentHashMap<>();
 
-    public AtVoiceController(VoiceFlowService flow, AtVoiceXml xml, VoiceProperties props) {
+    public AtVoiceController(VoiceFlowService flow, AtVoiceXml xml, VoiceProperties props, Prompts prompts) {
         this.flow = flow;
         this.xml = xml;
         this.props = props;
+        this.prompts = prompts;
     }
 
     @PostMapping(value = "/api/voice/at", produces = MediaType.APPLICATION_XML_VALUE)
@@ -57,12 +65,26 @@ public class AtVoiceController {
         String known = sessionId == null ? null : sessions.get(sessionId);
         try {
             if (known != null) return render(flow.current(known));   // AT asked again on the main URL
-            Step s = "outbound".equalsIgnoreCase(direction) ? answer(destinationNumber) : flow.start(callerNumber);
+            Step s = "outbound".equalsIgnoreCase(direction) ? answer(customer(callerNumber, destinationNumber))
+                    : flow.start(callerNumber);
             if (sessionId != null) sessions.put(sessionId, s.callId());
             return render(s);
-        } catch (ApiException e) {
-            return empty();   // e.g. not a phone number we can use: end the call
+        } catch (RuntimeException e) {
+            return sorry();   // e.g. not a phone number we can use, or a fault: say so, then end the call
         }
+    }
+
+    /**
+     * On an outbound call one number is ours and one is hers. Take whichever isn't our AT number, so it works
+     * whichever field AT puts her number in.
+     */
+    String customer(String callerNumber, String destinationNumber) {
+        String ours = PhoneNumbers.tryNormalize(props.atNumber());
+        String dest = PhoneNumbers.tryNormalize(destinationNumber);
+        String caller = PhoneNumbers.tryNormalize(callerNumber);
+        if (dest != null && !dest.equals(ours)) return dest;
+        if (caller != null && !caller.equals(ours)) return caller;
+        throw ApiException.badRequest("No customer number on this call");
     }
 
     @PostMapping(value = "/api/voice/at/{callId}/input", produces = MediaType.APPLICATION_XML_VALUE)
@@ -73,6 +95,8 @@ public class AtVoiceController {
             return render(flow.input(callId, keys(dtmfDigits), stepId));
         } catch (ApiException e) {
             return afterError(callId, e);
+        } catch (RuntimeException e) {
+            return sorry();
         }
     }
 
@@ -82,6 +106,8 @@ public class AtVoiceController {
             return render(flow.timeout(callId, stepId));
         } catch (ApiException e) {
             return afterError(callId, e);
+        } catch (RuntimeException e) {
+            return sorry();
         }
     }
 
@@ -105,9 +131,16 @@ public class AtVoiceController {
     }
 
     private String afterError(String callId, ApiException e) {
-        if ("STALE_STEP".equals(e.getCode()) && last.containsKey(callId)) return xml.render(last.get(callId), base());
+        Step was = last.get(callId);
+        if ("STALE_STEP".equals(e.getCode()) && was != null) return xml.render(was, base());
         last.remove(callId);
         return empty();   // the call has ended (or never existed): AT hangs up
+    }
+
+    /** "Sorry, something went wrong. Please try again later." then AT hangs up. */
+    private String sorry() {
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Say playBeep=\"false\">"
+                + AtVoiceXml.esc(prompts.template("common.error")) + "</Say></Response>";
     }
 
     private String render(Step s) {
