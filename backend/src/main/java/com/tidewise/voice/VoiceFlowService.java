@@ -394,6 +394,7 @@ public class VoiceFlowService {
             case "1" -> viewAfterPin(c, CallState.BALANCE);
             case "2" -> step(c, CallState.SEND_NUMBER, List.of(prompts.say("send.enter_number")), Step.Input.phoneNumber());
             case "3" -> step(c, CallState.LANGUAGE, List.of(prompts.say("lang.menu")), Step.Input.menu());
+            case "5" -> startPractice(c);   // hidden key: practise the keypad again (said in help.main)
             case "9" -> viewAfterPin(c, CallState.HISTORY);
             case "4" -> {
                 List<WalletService.HeldView> held = wallets.held(c.phone);

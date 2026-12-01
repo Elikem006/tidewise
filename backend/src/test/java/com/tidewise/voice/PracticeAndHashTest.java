@@ -168,6 +168,19 @@ class PracticeAndHashTest {
     }
 
     @Test
+    void fiveOnTheMainMenuPractisesAgainAndEndsBackAtTheMenu() throws Exception {
+        JsonNode menu = silence(press(call(PARTIAL_PHONE), "1"));      // language, then skip practice
+        assertThat(menu.get("state").asText()).isEqualTo("MAIN_MENU");
+        JsonNode s = press(menu, "5");
+        assertThat(keys(s)).containsExactly("practice.intro", "practice.5");
+        for (String k : List.of("5", "2", "1", "0", "*")) s = press(s, k);
+        assertThat(s.get("state").asText()).isEqualTo("PRACTICE");
+        s = press(s, "#");
+        assertThat(keys(s)).containsExactly("practice.good", "practice.done", "main.welcome", "main.menu");
+        assertThat(s.get("state").asText()).isEqualTo("MAIN_MENU");
+    }
+
+    @Test
     void aWrongKeyIsNamedAndThreeMoveOn() throws Exception {
         JsonNode s = press(firstCallAfterLanguage(), "1");
         JsonNode w = press(s, "8");

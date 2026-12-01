@@ -114,10 +114,10 @@ public class Prompts {
             Map.entry("practice.hash", "Right of 0 is hash, to go back or finish. Press it."),
             Map.entry("practice.wrong", "That is {key}. Try again."),
             Map.entry("practice.good", "Good."),
-            Map.entry("practice.later", "We can practise again later."),
+            Map.entry("practice.later", "That is fine. We will carry on."),
             Map.entry("practice.done", "Practice complete. Star repeats, 0 is help, and hash goes back."),
             // Help: 0 on a menu, the second silence, or the third wrong key in a row.
-            Map.entry("help.main", "Press star to hear a message again, or hash to go back. Names and amounts are read to you before you confirm."),
+            Map.entry("help.main", "Press star to hear a message again, 5 to practise the keypad, or hash to go back. Names and amounts are read to you before you confirm."),
             Map.entry("help.info", "Press hash to go back to the main menu. Press star to hear this again."),
             Map.entry("help.send_number", "Type the 10-digit phone number, then press hash. Press hash alone to go back."),
             Map.entry("help.amount", "Type the amount in whole cedis, then press hash. Press hash alone to go back."),
