@@ -31,7 +31,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** The Africa's Talking voice webhook, driven by simulated AT requests (no AT account needed). */
-@SpringBootTest(properties = {"tidewise.voice.mode=africastalking", "tidewise.voice.at-number=+233302000000"})
+@SpringBootTest(properties = {"tidewise.voice.mode=africastalking", "tidewise.voice.at-number=+233302000000",
+        "tidewise.real-phones=0245100001=0209999001"})
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class AtVoiceTest {
@@ -105,6 +106,11 @@ class AtVoiceTest {
         assertThat(xml).startsWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><GetDigits numDigits=\"1\" timeout=\"15\" finishOnKey=\"#\" callbackUrl=\"http://localhost/api/voice/at/c_");
         assertThat(spoken(xml)).startsWith("Welcome to TideWise, Zuweira. Press star to repeat a message, or 0 on a menu for help. Press 1 for your balance");
         assertThat(xml).containsPattern("</GetDigits><Redirect>http://localhost/api/voice/at/c_[a-z0-9]+/timeout\\?stepId=\\d+</Redirect></Response>$");
+    }
+
+    @Test
+    void aListedRealPhoneIsHerSampleWallet() throws Exception {
+        assertThat(spoken(inbound("ATreal", "+233209999001"))).startsWith("Welcome to TideWise, Zuweira.");
     }
 
     @Test

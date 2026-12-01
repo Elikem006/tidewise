@@ -1,6 +1,6 @@
 # Status
 
-Update this in every PR. Keep it short. Last updated: Tue 1 Dec, 11:15.
+Update this in every PR. Keep it short. Last updated: Tue 1 Dec, evening.
 
 ## Deadlines
 - **Tue 1 Dec midday:** core flow works end to end; blindfolded test.
@@ -22,6 +22,8 @@ Update this in every PR. Keep it short. Last updated: Tue 1 Dec, 11:15.
 | — | Review fixes (PIN lock under parallel guesses, privacy before the PIN, …) | Built (#15) |
 | — | Africa's Talking voice adapter (real phone line; not tried live) | Built (#16) |
 | — | USSD error safety | Built (#13, independent) |
+| — | Demo `clear`; safety alert beats a money ring; practice offer 15 s | Merged (#19, #20) |
+| — | Real button phone over Twilio (`VOICE_MODE=twilio`, `SMS_MODE=twilio`), guarded by `REAL_PHONES` | PR open, needs a teammate's OK (`docs/REAL-PHONE.md`) |
 
 **Merge order:** #2 → #3 → … → #12 → #14 → #15 → #16 (each one's base moves to `main` as the one below merges).
 #13 goes into `main` any time. Fastest review: one pass over the compare view `main...backend/at-voice`.
@@ -43,9 +45,11 @@ Update this in every PR. Keep it short. Last updated: Tue 1 Dec, 11:15.
 ## Requests (one lane asking another)
 - Backend → voice: record every key in `docs/VOICE.md` ("Prompt keys and English text"); `lang.first` needs both languages.
 - Backend → voice: the agent screen should show `notes` from the cash-out response.
+- Backend → voice: hang up the call when the phone page is closed or reloaded (`POST /api/voice/calls/{id}/hangup` on `pagehide`); a reload mid-cash-out leaves the agent blocked until `tw.ps1 clear`.
+- Backend → voice: OK the `[CONTRACT]` lines in #20 (ring order, practice offer 15 s).
 
 ## Open questions
 - Twi: in the code, not offered (the brief asks for English and Dagbani). Keep it out of the menu?
 - 1 cedi spoken as a coin, 2 cedis as a note: OK?
-- Real Africa's Talking number on stage, or browser phone only? Default: browser phone only.
+- Real phone on stage? Africa's Talking voice doesn't cover Ghana, so it's Twilio (a trial account). Default: browser phone for the core journey; the real phone ringing is a bonus moment.
 - Known and left until after the freeze: anyone can look up a cash-out by its id (`GET /api/agent/cashouts/{id}`).
