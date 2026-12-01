@@ -52,7 +52,8 @@ public class WalletService {
     }
 
     /** What the voice flow needs to read a wallet back. No PIN, no hash. */
-    public record WalletView(String phone, String firstName, String place, BigDecimal balance, String lang, boolean locked) {}
+    public record WalletView(String phone, String firstName, String place, BigDecimal balance, String lang,
+                             boolean languageChosen, boolean locked) {}
 
     public record TxView(String type, BigDecimal amount, String counterparty, BigDecimal balanceAfter,
                          Instant at, String receipt) {}
@@ -137,7 +138,9 @@ public class WalletService {
 
     @Transactional
     public void setLanguage(String phone, Language lang) {
-        load(phone).setLanguage(lang == null ? Language.EN : lang);
+        Wallet w = load(phone);
+        w.setLanguage(lang == null ? Language.EN : lang);
+        w.setLanguageChosen(true);
     }
 
     /** Sends money from one wallet to another. Call only after the read-back and her "1". */
@@ -305,7 +308,8 @@ public class WalletService {
 
     private WalletView view(Wallet w) {
         return new WalletView(PhoneNumbers.toLocal(w.getPhone()), Names.first(w.getName()), w.getPlace(),
-                Money.of(w.getBalance()), w.getLanguage().name().toLowerCase(), pins.isLocked(w.getPhone()));
+                Money.of(w.getBalance()), w.getLanguage().name().toLowerCase(), w.isLanguageChosen(),
+                pins.isLocked(w.getPhone()));
     }
 
     private static AgentView view(Agent a) {

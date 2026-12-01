@@ -130,8 +130,9 @@ class AgentCashoutTest {
         assertThat(text(s)).isEqualTo("Kofi at Aboabo Market wants to give you 50 cedis cash. Press 1 to approve, 2 to refuse.");
         assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("280");
 
-        s = press(s, "9");
+        s = press(s, "*");
         assertThat(s.get("state").asText()).isEqualTo("CASHOUT_READBACK");
+        assertThat(keys(press(s, "0"))).containsExactly("help.cashout", "cashout.readback");
 
         s = press(s, "1");
         assertThat(s.get("state").asText()).isEqualTo("PIN");
@@ -192,7 +193,10 @@ class AgentCashoutTest {
         assertThat(first.get("state").asText()).isEqualTo("CASHOUT_READBACK");
         assertThat(agentPolls(id).get("status").asText()).isEqualTo("WAITING_APPROVAL");
         JsonNode second = send(post("/api/voice/calls/" + s.get("callId").asText() + "/timeout"), 200);
-        assertThat(second.get("end").asBoolean()).isTrue();
+        assertThat(keys(second)).containsExactly("help.cashout", "cashout.readback");
+        assertThat(agentPolls(id).get("status").asText()).isEqualTo("WAITING_APPROVAL");
+        JsonNode third = send(post("/api/voice/calls/" + s.get("callId").asText() + "/timeout"), 200);
+        assertThat(third.get("end").asBoolean()).isTrue();
         assertThat(agentPolls(id).get("status").asText()).isEqualTo("REFUSED");
     }
 
