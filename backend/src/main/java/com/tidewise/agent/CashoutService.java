@@ -128,6 +128,21 @@ public class CashoutService {
         return new Approval(r.getStatus(), o);
     }
 
+    /** Demo only: refuse every cash-out still waiting for this customer. Returns how many. */
+    @Transactional
+    public int refuseAllWaiting(String customerPhone) {
+        String phone = PhoneNumbers.normalize(customerPhone);
+        int n = 0;
+        for (CashoutRequest r : requests.findByCustomerPhoneAndStatus(phone, CashoutRequest.Status.WAITING_APPROVAL)) {
+            CashoutRequest locked = requests.lockById(r.getId()).orElse(null);
+            if (locked != null && locked.getStatus() == CashoutRequest.Status.WAITING_APPROVAL) {
+                decide(locked, CashoutRequest.Status.REFUSED);
+                n++;
+            }
+        }
+        return n;
+    }
+
     /** She pressed 2, declined, hung up or went silent. Does nothing if it was already decided. */
     @Transactional
     public void refuse(Long id) {

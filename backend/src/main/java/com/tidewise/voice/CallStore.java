@@ -76,6 +76,11 @@ class CallStore {
                 && c.state != CallState.RINGING && c.lastActivity.isAfter(recent));
     }
 
+    /** Her calls that haven't ended: answered or still ringing. */
+    java.util.List<Call> openFor(String phone) {
+        return calls.values().stream().filter(c -> c.phone.equals(phone) && !c.ended).toList();
+    }
+
     /** Tests only: forget every call and ring. */
     void clearAll() {
         calls.clear();

@@ -60,6 +60,16 @@ public class VoiceController {
         return Map.of("ok", true);
     }
 
+    /**
+     * Demo only: un-stick her phone (ends her calls and rings, refuses any cash-out still waiting), so the stage
+     * never waits 2 minutes after the browser phone was reloaded mid-call.
+     */
+    @PostMapping("/api/demo/phones/{phone}/clear")
+    public VoiceFlowService.Cleared clear(@PathVariable String phone) {
+        if (!demoEnabled) throw ApiException.notFound("Not found");
+        return flow.clear(phone);
+    }
+
     /** The browser phone polls this every second. Demo only: a real phone simply rings. */
     @GetMapping("/api/demo/phones/{phone}/incoming")
     public VoiceFlowService.Incoming incoming(@PathVariable String phone) {
