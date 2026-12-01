@@ -137,7 +137,7 @@ class PracticeAndHashTest {
         JsonNode offer = firstCallAfterLanguage();
         assertThat(offer.get("state").asText()).isEqualTo("PRACTICE_OFFER");
         assertThat(text(offer)).isEqualTo("To practise the keypad first, press any key. To skip, just wait.");
-        assertThat(offer.get("input").get("timeoutSec").asInt()).isEqualTo(8);
+        assertThat(offer.get("input").get("timeoutSec").asInt()).isEqualTo(15);
         JsonNode menu = silence(offer);
         assertThat(menu.get("state").asText()).isEqualTo("MAIN_MENU");
         assertThat(keys(menu)).containsExactly("main.welcome", "main.keys", "main.menu");

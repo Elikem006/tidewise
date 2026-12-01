@@ -40,7 +40,7 @@ later Africa's Talking line behave the same. The phone never decides anything ab
 | `input.maxDigits` | 1 = a menu: send each key at once. More = typing: collect digits. |
 | `input.finishOnKey` | `"#"` while typing (number, amount, PIN); `null` on menus. |
 | `input.secret` | `true` = the PIN: one identical beep per key, show dots, never speak or show the digits. |
-| `input.timeoutSec` | Silence allowed after `say` finishes, before calling `/timeout`: 15 on menus, 20 while typing, 8 for the practice offer. |
+| `input.timeoutSec` | Silence allowed after `say` finishes, before calling `/timeout`: 15 on menus and the practice offer, 20 while typing. |
 | `end` | `true` = play `say`, then hang up. |
 | `stepId` | New on every response. Send it back with every `/input` and `/timeout`. |
 | `lang` | `en`, `dag` (or `twi`, kept in code, not offered). The recording folder to try first. |
@@ -86,7 +86,7 @@ silence clears it, so `#` twice still goes back.
 | State | Say | Input | Keys |
 |---|---|---|---|
 | `LANGUAGE_FIRST` | `lang.first` | menu | 1 English, 2 Dagbani → `PRACTICE_OFFER` |
-| `PRACTICE_OFFER` | `practice.offer` | menu, 8 s | any key → `PRACTICE`; silence → main menu |
+| `PRACTICE_OFFER` | `practice.offer` | menu, 15 s | any key → `PRACTICE`; silence → main menu |
 | `PRACTICE` | `practice.intro`, then one of `practice.5` `.2` `.1` `.0` `.star` `.hash` | menu | the lesson's key → `practice.good`, next lesson; wrong → `practice.wrong`; 3 wrong → `practice.later`, next lesson; after the last → `practice.good`, `practice.done`, welcome, main menu. 1st silence repeats, 2nd skips to the menu |
 | `MAIN_MENU` | `main.welcome`, `main.keys`, [`main.news`], `main.menu`, [`main.cancel_held`] | menu | 1 balance, 2 send, 3 language, 9 last transactions, [4 cancel the waiting send], # menu again. Before her PIN, `main.news` says only THAT there is news; who sent how much comes after the PIN |
 | `PIN` | `pin.enter` (send, cash-out) or `pin.enter_view` (balance, history) | PIN | 4 digits; wrong → `pin.wrong` + the PIN prompt; # alone cancels |
@@ -222,8 +222,8 @@ All errors use `{"success": false, "code", "error"}`.
 | POST | `/api/agent/cashouts` | `{agentId, customerPhone, amount}` | 201 `{id, status, customerFirstName, amount, agentName, notes}` | agent screen |
 | GET | `/api/agent/cashouts/{id}` | none | `{id, status, customerFirstName, amount, agentName, notes}` | agent screen: poll every 1 s |
 
-**Incoming `reason`:** `CASHOUT_APPROVAL` (an agent is waiting), `RECEIVED` (money arrived), `HELPER_ALERT` (a safety alert to her trusted contact, on a send or cash-out of 200 or more; also by SMS), `CALLBACK` (after a flash; at most 5 per phone per 10 minutes, then 429).
-One ring at a time, in that priority. There's no `RECEIVED` ring while she is on a call; she hears it at the start of her next one. A ring lasts 2 minutes.
+**Incoming `reason`:** `CASHOUT_APPROVAL` (an agent is waiting), `HELPER_ALERT` (a safety alert to her trusted contact, on a send or cash-out of 200 or more; also by SMS), `RECEIVED` (money arrived), `CALLBACK` (after a flash; at most 5 per phone per 10 minutes, then 429).
+One ring at a time, in that priority. A safety alert replaces an unanswered `RECEIVED` ring: that money is still read at the start of her next call. There's no `RECEIVED` ring while she is on a call; she hears it at the start of her next one. A ring lasts 2 minutes.
 
 **Cash-out `status`:**
 - `WAITING_APPROVAL` → `APPROVED` | `REFUSED` | `EXPIRED` (2 min) | `PIN_LOCKED` | `DECLINED`.
