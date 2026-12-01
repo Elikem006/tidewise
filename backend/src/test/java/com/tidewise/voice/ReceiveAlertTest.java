@@ -164,7 +164,14 @@ class ReceiveAlertTest {
         assertThat(incoming(HELPER_PHONE).get("reason").asText()).isEqualTo("HELPER_ALERT");
         transfers.findAll().forEach(p -> { p.setReleaseAt(Instant.now().minusSeconds(1)); transfers.save(p); });
         assertThat(releaser.releaseDue()).isEqualTo(1);
-        assertThat(text(answer(HELPER_PHONE))).contains("Zuweira Abdulai sent you 201 cedis.");
+        // The money arriving doesn't knock out her unanswered safety alert; the money is read on her next call
+        JsonNode ring = incoming(HELPER_PHONE);
+        assertThat(ring.get("reason").asText()).isEqualTo("HELPER_ALERT");
+        JsonNode alert = http(post("/api/voice/calls/" + ring.get("callId").asText() + "/answer"), 200);
+        assertThat(text(alert)).contains("Zuweira Abdulai is sending 201 cedis to Rabi Abdulai.");
+        hangup(alert);
+        assertThat(text(press(press(call(HELPER_PHONE), "1"), "1234")))
+                .startsWith("While you were away, Zuweira Abdulai sent you 201 cedis.");
     }
 
     @Test

@@ -60,7 +60,8 @@ public record Step(String callId, String state, String lang, List<Say> say, Inpu
         static Input phoneNumber() { return new Input(10, TYPING_TIMEOUT, false, "#"); }
         static Input amount() { return new Input(5, TYPING_TIMEOUT, false, "#"); }
         /** A short wait: silence means "skip". */
-        static Input offer() { return new Input(1, 8, false, null); }
+        /** As long as a menu: a first-time caller needs time to find a key (8 s ran out in the Wednesday click-through). */
+        static Input offer() { return new Input(1, MENU_TIMEOUT, false, null); }
         /** Sent after 4 digits; # alone cancels. */
         static Input pin() { return new Input(4, TYPING_TIMEOUT, true, "#"); }
     }

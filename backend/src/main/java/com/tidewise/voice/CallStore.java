@@ -39,8 +39,9 @@ class CallStore {
 
     /**
      * Rings her phone. One ring at a time, by priority: a cash-out approval (an agent is waiting) beats a
-     * money-received alert, which beats a trusted-contact alert (also sent by SMS), which beats a free callback.
-     * A ring that doesn't win returns the one already ringing.
+     * trusted-contact safety alert, which beats a money-received alert, which beats a free callback.
+     * The safety alert wins over money received because nothing else replays it, while money received is kept
+     * as unheard and read at the start of her next call. A ring that doesn't win returns the one already ringing.
      */
     synchronized Call ring(String phone, Call.IncomingReason reason, Long cashoutId) {
         Optional<Call> existing = incoming(phone);
@@ -63,8 +64,8 @@ class CallStore {
     private static int priority(Call.IncomingReason r) {
         return switch (r) {
             case CALLBACK -> 0;
-            case HELPER_ALERT -> 1;
-            case RECEIVED -> 2;
+            case RECEIVED -> 1;
+            case HELPER_ALERT -> 2;
             case CASHOUT_APPROVAL -> 3;
         };
     }

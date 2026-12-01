@@ -141,10 +141,26 @@ class HelperAlertTest {
     }
 
     @Test
-    void moneyForTheHelperThemselvesOutranksTheAlert() throws Exception {
+    void moneyForTheHelperDoesNotKnockOutTheAlert() throws Exception {
         walletService.send(HERO_PHONE, PARTIAL_PHONE, new BigDecimal("250"), "1234");
-        assertThat(incoming(HELPER_PHONE).get("reason").asText()).isEqualTo("HELPER_ALERT");
         walletService.demoSend(PARTIAL_PHONE, HELPER_PHONE, new BigDecimal("10"));   // Issahaku sends Rabi 10
+        assertThat(incoming(HELPER_PHONE).get("reason").asText()).isEqualTo("HELPER_ALERT");
+    }
+
+    /** Found in the Wednesday click-through: Rabi's unanswered "you received" ring swallowed the safety alert. */
+    @Test
+    void anUnansweredMoneyRingIsReplacedByTheAlertAndHerMoneyIsStillReadNextCall() throws Exception {
+        walletService.demoSend(PARTIAL_PHONE, HELPER_PHONE, new BigDecimal("10"));   // rings Rabi; nobody answers
         assertThat(incoming(HELPER_PHONE).get("reason").asText()).isEqualTo("RECEIVED");
+
+        walletService.send(HERO_PHONE, PARTIAL_PHONE, new BigDecimal("250"), "1234");
+        JsonNode alert = answerAlert(HELPER_PHONE);
+        assertThat(text(alert)).contains("Zuweira Abdulai is sending 250 cedis to Issahaku Mahama.");
+        press(alert, "#");
+
+        JsonNode next = http(post("/api/voice/calls").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"phone\":\"" + HELPER_PHONE + "\"}"));
+        assertThat(keys(next)).contains("main.news");                     // before her PIN: only that there's news
+        assertThat(text(press(press(next, "1"), "1234"))).startsWith("While you were away, Issahaku Mahama sent you 10 cedis.");
     }
 }
