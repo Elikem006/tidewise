@@ -53,7 +53,9 @@ public class Prompts {
             Map.entry("send.held", "{amount} will go to {name} in {wait}. Press 2 now to cancel, or hash to finish."),
             Map.entry("send.held_cancelled", "Cancelled, {amount} is back in your wallet. Your balance is {balance}."),
             Map.entry("send.too_late", "That money has already been sent, so it cannot be cancelled."),
-            Map.entry("main.pending", "You have {amount} waiting to go to {name}. Press 4 to cancel it."),
+            // Before her PIN, the menu says only THAT there is news; who and how much come after the PIN.
+            Map.entry("main.news", "There is news about your money. Press 1 and your PIN to hear it."),
+            Map.entry("main.cancel_held", "Press 4 to cancel the payment that is waiting."),
             Map.entry("balance.held", "{amount} is waiting to be sent to {name}."),
             Map.entry("history.item.SEND_HELD", "{amount} to {name}, waiting to be sent."),
             Map.entry("history.item.SEND_CANCELLED", "{amount} to {name}, cancelled."),

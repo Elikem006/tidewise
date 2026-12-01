@@ -175,8 +175,11 @@ class CoolingOffTest {
         post_("/api/voice/calls/" + held.get("callId").asText() + "/hangup", null, 200);
 
         JsonNode s = call();
-        assertThat(keys(s)).containsExactly("main.welcome", "main.keys", "main.pending", "main.menu");
-        assertThat(text(s)).contains("You have 201 cedis waiting to go to Rabi Abdulai. Press 4 to cancel it.");
+        // Before her PIN: only THAT there is news, and the cancel key; never who or how much
+        assertThat(keys(s)).containsExactly("main.welcome", "main.keys", "main.news", "main.menu", "main.cancel_held");
+        assertThat(text(s)).contains("Press 4 to cancel the payment that is waiting.").doesNotContain("Rabi").doesNotContain("201");
+        // * repeats the menu WITH the cancel key (review #10)
+        assertThat(keys(press(s, "*"))).containsExactly("main.menu", "main.cancel_held");
         JsonNode done = press(s, "4");
         assertThat(keys(done)).containsExactly("send.held_cancelled", "main.menu");
         assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("280");

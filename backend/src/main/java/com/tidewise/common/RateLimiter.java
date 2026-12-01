@@ -31,6 +31,11 @@ public class RateLimiter {
         this.nowMs = nowMs;
     }
 
+    /** The limiter's clock (the test clock in tests). */
+    public long now() {
+        return nowMs.getAsLong();
+    }
+
     /** Failures counted so far in the current window (0 once it has expired). Does not count this call. */
     public synchronized int count(String key, long windowMs) {
         Window w = windows.get(key);

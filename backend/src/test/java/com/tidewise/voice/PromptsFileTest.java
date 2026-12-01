@@ -32,9 +32,11 @@ class PromptsFileTest {
             "history.item.SEND_REFUND", "{amount} was released from hold.");
 
     @Test
-    void theCheckFlagsOnlyTheHeldPromptInJoeysFile() {
+    void theCheckFlagsTheHeldPromptAndTheRetiredKeyInJoeysFile() {
         List<String> problems = Prompts.problems(JOEY_30_NOV);
         assertThat(problems).containsExactly(
+                // main.pending was replaced by main.news + main.cancel_held (review: no names or amounts before the PIN)
+                "main.pending: not a prompt key (typo?)",
                 "send.held: 3 sentences, at most 2",
                 "send.held: 117 characters, at most 110");
         // "Cancelled." is a one-word sentence: it doesn't count, so send.held_cancelled is fine
