@@ -35,16 +35,14 @@ class PromptsTest {
 
     @Test
     void placeholdersAreFilledAndSplitIntoRecordingParts() {
-        Step.Say s = prompts.say("send.readback", Map.of("amount", "12 cedis 50 pesewas", "name", "Rabi", "place", "Kalpohin, Tamale"));
-        assertThat(s.text()).isEqualTo("You are sending 12 cedis 50 pesewas to Rabi at Kalpohin, Tamale. Press 1 to approve, or 2 to cancel.");
+        Step.Say s = prompts.say("send.readback", Map.of("amount", "12 cedis 50 pesewas", "name", "Abdul Rahman"));
+        assertThat(s.text()).isEqualTo("You are sending 12 cedis 50 pesewas to Abdul Rahman. Press 1 to confirm, or 2 to cancel.");
         assertThat(s.parts()).containsExactly(
                 new Step.Part("send.readback.1", "You are sending"),
                 new Step.Part(null, "12 cedis 50 pesewas"),
                 new Step.Part("send.readback.2", "to"),
-                new Step.Part(null, "Rabi"),
-                new Step.Part("send.readback.3", "at"),
-                new Step.Part(null, "Kalpohin, Tamale"),
-                new Step.Part("send.readback.4", ". Press 1 to approve, or 2 to cancel."));
+                new Step.Part(null, "Abdul Rahman"),
+                new Step.Part("send.readback.3", ". Press 1 to confirm, or 2 to cancel."));
         assertThat(prompts.say("main.menu").parts()).isNull();
     }
 

@@ -113,6 +113,17 @@ public class SmsTemplates {
                 "when", DAY_TIME.format(at), "balance", Money.ghsShort(balance), "ref", ref));
     }
 
+    /** A large send is waiting for its cooling-off time; says when it goes and how to cancel. */
+    public String walletHeld(Language lang, BigDecimal amount, String to, Instant releaseAt, String ref) {
+        return render(lang, "wallet_held", Map.of("amount", Money.ghsShort(amount), "to", trim(to, 40),
+                "when", DAY_TIME.format(releaseAt), "ref", ref));
+    }
+
+    public String walletHeldCancelled(Language lang, BigDecimal amount, String to, BigDecimal balance, String ref) {
+        return render(lang, "wallet_held_cancelled", Map.of("amount", Money.ghsShort(amount), "to", trim(to, 40),
+                "balance", Money.ghsShort(balance), "ref", ref));
+    }
+
     /** To her trusted contact for a large send. Says what happened, never her balance or PIN. */
     public String walletAlertSend(Language lang, String firstName, BigDecimal amount, String to, Instant at) {
         return render(lang, "wallet_alert.send", Map.of("name", firstName, "amount", Money.ghsShort(amount),

@@ -10,6 +10,8 @@ public enum CallState {
     SEND_NUMBER,
     SEND_AMOUNT,
     SEND_READBACK,
+    /** A large send is waiting out its cooling-off time: 2 cancels it now. */
+    SEND_HELD,
     CASHOUT_READBACK,
     PIN,
     PIN_LOCKED,

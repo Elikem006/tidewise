@@ -45,15 +45,27 @@ public class WalletService {
      * @param attemptsLeft for WRONG_PIN: tries left before the lock
      * @param balanceAfter only set when OK
      * @param counterparty as she hears it: "Rabi at Aboabo, Tamale" or "Kofi at Aboabo Market"
+     * @param transferId   and {@code releaseAt}: set when a large send is held for its cooling-off wait
      */
     public record Outcome(Status status, int attemptsLeft, BigDecimal amount, BigDecimal balanceAfter,
-                          String receipt, String counterparty) {
+                          String receipt, String counterparty, Long transferId, Instant releaseAt) {
+        public Outcome(Status status, int attemptsLeft, BigDecimal amount, BigDecimal balanceAfter,
+                       String receipt, String counterparty) {
+            this(status, attemptsLeft, amount, balanceAfter, receipt, counterparty, null, null);
+        }
         public boolean ok() { return status == Status.OK; }
+        public boolean held() { return transferId != null; }
     }
 
-    /** What the voice flow needs to read a wallet back. No PIN, no hash. */
-    public record WalletView(String phone, String firstName, String place, BigDecimal balance, String lang,
+    /** What the voice flow needs to read a wallet back. No PIN, no hash. {@code name} is the full name. */
+    public record WalletView(String phone, String firstName, String name, String place, BigDecimal balance, String lang,
                              boolean languageChosen, boolean locked) {}
+
+    /** A send she has waiting, as she hears it: amount and the receiver's full name. */
+    public record HeldView(Long id, BigDecimal amount, String toName, Instant releaseAt) {}
+
+    /** A held send she cancelled. */
+    public record Cancelled(BigDecimal amount, String toName, BigDecimal balanceAfter) {}
 
     public record TxView(String type, BigDecimal amount, String counterparty, BigDecimal balanceAfter,
                          Instant at, String receipt) {}
@@ -65,6 +77,7 @@ public class WalletService {
 
     private final WalletRepository wallets;
     private final WalletTxRepository txs;
+    private final PendingTransferRepository transfers;
     private final AgentRepository agents;
     private final PinGuard pins;
     private final SmsService sms;
@@ -72,10 +85,12 @@ public class WalletService {
     private final WalletProperties props;
     private final Clock clock;
 
-    public WalletService(WalletRepository wallets, WalletTxRepository txs, AgentRepository agents, PinGuard pins,
-                         SmsService sms, SmsTemplates templates, WalletProperties props, Clock clock) {
+    public WalletService(WalletRepository wallets, WalletTxRepository txs, PendingTransferRepository transfers,
+                         AgentRepository agents, PinGuard pins, SmsService sms, SmsTemplates templates,
+                         WalletProperties props, Clock clock) {
         this.wallets = wallets;
         this.txs = txs;
+        this.transfers = transfers;
         this.agents = agents;
         this.pins = pins;
         this.sms = sms;
@@ -108,8 +123,29 @@ public class WalletService {
     public List<TxView> history(String phone, int count) {
         Wallet w = load(phone);
         return txs.findByWalletIdOrderByIdDesc(w.getId(), PageRequest.of(0, Math.max(1, Math.min(count, 20)))).stream()
-                .map(t -> new TxView(t.getType().name(), Money.of(t.getAmount()), t.getCounterpartyName(),
+                .map(t -> new TxView(historyType(t), Money.of(t.getAmount()), t.getCounterpartyName(),
                         Money.of(t.getBalanceAfter()), t.getCreatedAt(), t.getReceipt()))
+                .toList();
+    }
+
+    /** A held send is told as waiting, sent (once released) or cancelled. */
+    private String historyType(WalletTx t) {
+        if (t.getType() != WalletTx.Type.SEND_HELD || t.getTransferId() == null) return t.getType().name();
+        PendingTransfer.Status s = transfers.findById(t.getTransferId()).map(PendingTransfer::getStatus)
+                .orElse(PendingTransfer.Status.RELEASED);
+        return switch (s) {
+            case HELD -> "SEND_HELD";
+            case RELEASED -> "SEND_OUT";
+            case CANCELLED -> "SEND_CANCELLED";
+        };
+    }
+
+    /** Sends she has waiting, oldest first. */
+    @Transactional(readOnly = true)
+    public List<HeldView> held(String phone) {
+        String e164 = PhoneNumbers.normalize(phone);
+        return transfers.findByFromPhoneAndStatusOrderByCreatedAtAsc(e164, PendingTransfer.Status.HELD).stream()
+                .map(p -> new HeldView(p.getId(), Money.of(p.getAmount()), p.getToName(), p.getReleaseAt()))
                 .toList();
     }
 
@@ -171,6 +207,8 @@ public class WalletService {
         refused = checkFundsAndLimit(src, amt, toLabel);
         if (refused != null) return refused;
 
+        if (amt.compareTo(props.coolingOffThreshold()) > 0) return hold(src, dst, amt, toLabel);
+
         Instant now = clock.instant();
         String ref = newReceipt();
         String fromLabel = label(src);
@@ -188,6 +226,79 @@ public class WalletService {
                     templates.walletAlertSend(src.getLanguage(), Names.first(src.getName()), amt, toLabel, now));
         }
         return new Outcome(Status.OK, 0, amt, Money.of(src.getBalance()), ref, toLabel);
+    }
+
+    /**
+     * A large send starts its cooling-off wait: the money leaves her balance now (so it can't be spent twice), the
+     * receiver gets it at {@code releaseAt}. Her trusted contact is alerted now, while there's still time to call her.
+     */
+    private Outcome hold(Wallet src, Wallet dst, BigDecimal amt, String toLabel) {
+        Instant now = clock.instant();
+        String ref = newReceipt();
+        src.setBalance(Money.of(src.getBalance().subtract(amt)));
+
+        PendingTransfer p = new PendingTransfer();
+        p.setFromPhone(src.getPhone());
+        p.setToPhone(dst.getPhone());
+        p.setToName(dst.getName());
+        p.setToLabel(toLabel);
+        p.setFromLabel(label(src));
+        p.setAmount(amt);
+        p.setCreatedAt(now);
+        p.setReleaseAt(now.plus(props.coolingOff()));
+        p.setReceipt(ref);
+        p = transfers.save(p);
+        record(src, WalletTx.Type.SEND_HELD, amt, toLabel, dst.getPhone(), null, ref, now).setTransferId(p.getId());
+
+        sms.queue(src.getPhone(), "WALLET_HELD",
+                templates.walletHeld(src.getLanguage(), amt, toLabel, p.getReleaseAt(), ref));
+        if (alerts(src, amt)) {
+            sms.queue(src.getTrustedContactPhone(), "WALLET_ALERT",
+                    templates.walletAlertSend(src.getLanguage(), Names.first(src.getName()), amt, toLabel, now));
+        }
+        return new Outcome(Status.OK, 0, amt, Money.of(src.getBalance()), ref, toLabel, p.getId(), p.getReleaseAt());
+    }
+
+    /** The cooling-off wait is over: the receiver gets the money. False if it was already released or cancelled. */
+    @Transactional
+    public boolean release(Long transferId) {
+        PendingTransfer p = transfers.lockById(transferId).orElse(null);
+        if (p == null || p.getStatus() != PendingTransfer.Status.HELD) return false;
+        Wallet dst = wallets.lockById(idOf(p.getToPhone())).orElseThrow();
+        Instant now = clock.instant();
+        dst.setBalance(Money.of(dst.getBalance().add(p.getAmount())));
+        record(dst, WalletTx.Type.SEND_IN, p.getAmount(), p.getFromLabel(), p.getFromPhone(), null, p.getReceipt(), now)
+                .setTransferId(p.getId());
+        p.setStatus(PendingTransfer.Status.RELEASED);
+        p.setDecidedAt(now);
+
+        Wallet src = wallets.findByPhone(p.getFromPhone()).orElseThrow();
+        sms.queue(src.getPhone(), "WALLET_SENT",
+                templates.walletSent(src.getLanguage(), p.getAmount(), p.getToLabel(), now, src.getBalance(), p.getReceipt()));
+        sms.queue(dst.getPhone(), "WALLET_RECEIVED",
+                templates.walletReceived(dst.getLanguage(), p.getAmount(), p.getFromLabel(), now, dst.getBalance(), p.getReceipt()));
+        return true;
+    }
+
+    /**
+     * She cancels a send that is still waiting; the money goes straight back to her. No PIN needed: it only returns
+     * her own money, which is the safe thing to allow if someone is pressuring her. Null if it's too late.
+     */
+    @Transactional
+    public Cancelled cancelHeld(String phone, Long transferId) {
+        String e164 = PhoneNumbers.normalize(phone);
+        PendingTransfer p = transferId == null ? null : transfers.lockById(transferId).orElse(null);
+        if (p == null || !p.getFromPhone().equals(e164) || p.getStatus() != PendingTransfer.Status.HELD) return null;
+        Wallet src = wallets.lockById(idOf(e164)).orElseThrow();
+        Instant now = clock.instant();
+        src.setBalance(Money.of(src.getBalance().add(p.getAmount())));
+        record(src, WalletTx.Type.SEND_REFUND, p.getAmount(), p.getToLabel(), p.getToPhone(), null, p.getReceipt(), now)
+                .setTransferId(p.getId());
+        p.setStatus(PendingTransfer.Status.CANCELLED);
+        p.setDecidedAt(now);
+        sms.queue(src.getPhone(), "WALLET_HELD_CANCELLED",
+                templates.walletHeldCancelled(src.getLanguage(), p.getAmount(), p.getToLabel(), src.getBalance(), p.getReceipt()));
+        return new Cancelled(Money.of(p.getAmount()), p.getToName(), Money.of(src.getBalance()));
     }
 
     /**
@@ -243,9 +354,10 @@ public class WalletService {
         return null;
     }
 
+    /** Sends and cash-outs today (Accra time), including held sends unless she cancelled them. */
     private BigDecimal usedToday(Wallet w) {
         Instant since = LocalDate.now(clock).atStartOfDay(TideWiseApplication.ZONE).toInstant();
-        return txs.sumSince(w.getId(), OUTGOING, since);
+        return txs.sumSince(w.getId(), OUTGOING, since).add(txs.sumHeldSince(w.getId(), since));
     }
 
     private BigDecimal limitOf(Wallet w) {
@@ -258,8 +370,8 @@ public class WalletService {
         return amt.compareTo(threshold) >= 0;
     }
 
-    private void record(Wallet w, WalletTx.Type type, BigDecimal amt, String counterparty, String counterpartyPhone,
-                        Long agentId, String ref, Instant at) {
+    private WalletTx record(Wallet w, WalletTx.Type type, BigDecimal amt, String counterparty, String counterpartyPhone,
+                            Long agentId, String ref, Instant at) {
         WalletTx t = new WalletTx();
         t.setWallet(w);
         t.setType(type);
@@ -270,7 +382,7 @@ public class WalletService {
         t.setAgentId(agentId);
         t.setReceipt(ref);
         t.setCreatedAt(at);
-        txs.save(t);
+        return txs.save(t);
     }
 
     private String newReceipt() {
@@ -313,7 +425,7 @@ public class WalletService {
     }
 
     private WalletView view(Wallet w) {
-        return new WalletView(PhoneNumbers.toLocal(w.getPhone()), Names.first(w.getName()), w.getPlace(),
+        return new WalletView(PhoneNumbers.toLocal(w.getPhone()), Names.first(w.getName()), w.getName(), w.getPlace(),
                 Money.of(w.getBalance()), w.getLanguage().name().toLowerCase(), w.isLanguageChosen(),
                 pins.isLocked(w.getPhone()));
     }

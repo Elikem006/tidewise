@@ -48,6 +48,8 @@ final class Call {
     String sendToName;
     String sendToPlace;
     BigDecimal sendAmount;
+    /** The send held in this call, if any. */
+    Long heldTransferId;
 
     Call(String id, String phone, Instant now) {
         this.id = id;

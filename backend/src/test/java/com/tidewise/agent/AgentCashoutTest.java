@@ -39,6 +39,7 @@ class AgentCashoutTest {
     @Autowired WalletDemoSeeder seeder;
     @Autowired WalletRepository wallets;
     @Autowired WalletTxRepository txs;
+    @Autowired PendingTransferRepository transfers;
     @Autowired AgentRepository agents;
     @Autowired CashoutRepository cashouts;
     @Autowired PinGuard pins;
@@ -55,6 +56,7 @@ class AgentCashoutTest {
     @BeforeEach
     void freshSampleData() {
         cashouts.deleteAll();
+        transfers.deleteAll();
         txs.deleteAll();
         wallets.deleteAll();
         agents.deleteAll();

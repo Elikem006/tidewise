@@ -37,6 +37,7 @@ class WalletServiceTest {
     @Autowired WalletDemoSeeder seeder;
     @Autowired WalletRepository wallets;
     @Autowired WalletTxRepository txs;
+    @Autowired PendingTransferRepository transfers;
     @Autowired AgentRepository agents;
     @Autowired PinGuard pins;
     @Autowired SmsMessageRepository sms;
@@ -49,6 +50,7 @@ class WalletServiceTest {
 
     @BeforeEach
     void freshSampleData() {
+        transfers.deleteAll();
         txs.deleteAll();
         wallets.deleteAll();
         agents.deleteAll();
@@ -271,7 +273,7 @@ class WalletServiceTest {
     void demoEndpointsAreRefusedWhenDemoModeIsOff() {
         TideWiseProperties off = new TideWiseProperties(null, null, null, null,
                 new TideWiseProperties.Demo(false), null, null, null);
-        DemoWalletController c = new DemoWalletController(service, pins, off);
+        DemoWalletController c = new DemoWalletController(service, pins, null, off);
         assertThatThrownBy(c::wallets).isInstanceOf(ApiException.class).extracting("code").isEqualTo("NOT_FOUND");
         assertThatThrownBy(c::agents).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> c.unlock(HERO_PHONE)).isInstanceOf(ApiException.class);

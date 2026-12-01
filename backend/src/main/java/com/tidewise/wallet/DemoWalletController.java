@@ -20,11 +20,13 @@ public class DemoWalletController {
 
     private final WalletService wallets;
     private final PinGuard pins;
+    private final TransferReleaser releaser;
     private final boolean enabled;
 
-    public DemoWalletController(WalletService wallets, PinGuard pins, TideWiseProperties props) {
+    public DemoWalletController(WalletService wallets, PinGuard pins, TransferReleaser releaser, TideWiseProperties props) {
         this.wallets = wallets;
         this.pins = pins;
+        this.releaser = releaser;
         this.enabled = props.demo() != null && props.demo().enabled();
     }
 
@@ -47,6 +49,14 @@ public class DemoWalletController {
         wallets.find(phone).orElseThrow(() -> ApiException.notFound("No TideWise wallet for this number."));
         pins.unlock(PhoneNumbers.normalize(phone));
         return Map.of("ok", true);
+    }
+
+    /** Releases her held sends now, so the stage doesn't wait out the cooling-off time. */
+    @PostMapping("/api/demo/wallets/{phone}/release-held")
+    public Map<String, Object> releaseHeld(@PathVariable String phone) {
+        requireDemo();
+        wallets.find(phone).orElseThrow(() -> ApiException.notFound("No TideWise wallet for this number."));
+        return Map.of("released", releaser.releaseAllFor(phone));
     }
 
     private void requireDemo() {
