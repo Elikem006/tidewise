@@ -26,6 +26,8 @@ final class Call {
 
     /** Consecutive silences in the current prompt; any key press resets it. */
     int timeouts;
+    /** The stepId of the last Step sent; input or a timeout for any other id is stale. */
+    int stepId;
     /** Wrong keys in a row on the current prompt; the third adds the help. */
     int wrongKeys;
     /** The last step without any one-off feedback ("Sorry, that key..."), for 9 = repeat and for timeouts. */

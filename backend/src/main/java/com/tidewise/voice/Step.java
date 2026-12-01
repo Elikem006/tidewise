@@ -13,8 +13,19 @@ import java.util.List;
  * @param say    played in order
  * @param input  null when nothing is collected
  * @param end    true: play {@code say}, then hang up
+ * @param stepId new on every response. The phone sends it back with /input and /timeout; an older one is
+ *               rejected (409 STALE_STEP), so a repeated key press or a late timeout can't act on the next prompt.
  */
-public record Step(String callId, String state, String lang, List<Say> say, Input input, boolean end) {
+public record Step(String callId, String state, String lang, List<Say> say, Input input, boolean end, int stepId) {
+
+    /** A step before it is sent: {@link VoiceFlowService} stamps the stepId on the way out. */
+    public Step(String callId, String state, String lang, List<Say> say, Input input, boolean end) {
+        this(callId, state, lang, say, input, end, 0);
+    }
+
+    Step withStepId(int id) {
+        return new Step(callId, state, lang, say, input, end, id);
+    }
 
     /**
      * One prompt. The phone plays {@code /voice/{lang}/{key}.mp3} if it exists, else speaks {@code text}.

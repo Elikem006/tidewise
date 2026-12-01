@@ -68,7 +68,7 @@ public class VoiceFlowService {
         String e164 = PhoneNumbers.normalize(phone);
         Call c = calls.create(e164);
         synchronized (c) {
-            return welcome(c);
+            return sent(c, welcome(c));
         }
     }
 
@@ -106,40 +106,68 @@ public class VoiceFlowService {
             if (c.incomingReason == Call.IncomingReason.CASHOUT_APPROVAL) {
                 // The agent is waiting: go straight to the read-back, in her saved language.
                 c.lang = wallets.find(c.phone).map(WalletService.WalletView::lang).orElse("en");
-                return cashoutReadback(c);
+                return sent(c, cashoutReadback(c));
             }
-            return welcome(c);
+            return sent(c, welcome(c));
+        }
+    }
+
+    /** Keys she typed. {@code stepId} is the id of the Step she was answering; null skips the check. */
+    public Step input(String callId, String digits, Integer stepId) {
+        Call c = calls.active(callId);
+        synchronized (c) {
+            if (c.state == CallState.RINGING) {
+                throw new ApiException(HttpStatus.CONFLICT, "NOT_ANSWERED", "Answer the call first.");
+            }
+            requireCurrent(c, stepId);
+            c.timeouts = 0;
+            String k = digits == null ? "" : digits.trim();
+            if (k.equals("*")) return sent(c, repeat(c));
+            if (k.equals("0") && MENUS.contains(c.state)) return sent(c, help(c));
+            return sent(c, handle(c, k));
         }
     }
 
     public Step input(String callId, String digits) {
-        Call c = calls.active(callId);
-        synchronized (c) {
-            if (c.state == CallState.RINGING) {
-                throw new ApiException(HttpStatus.CONFLICT, "NOT_ANSWERED", "Answer the call first.");
-            }
-            c.timeouts = 0;
-            String k = digits == null ? "" : digits.trim();
-            if (k.equals("*")) return repeat(c);
-            if (k.equals("0") && MENUS.contains(c.state)) return help(c);
-            return handle(c, k);
-        }
+        return input(callId, digits, null);
     }
 
-    /** Silence: the prompt again, then the help, then goodbye. */
-    public Step timeout(String callId) {
+    /** Silence: the prompt again, then the help, then goodbye. {@code stepId} as for {@link #input}. */
+    public Step timeout(String callId, Integer stepId) {
         Call c = calls.active(callId);
         synchronized (c) {
             if (c.state == CallState.RINGING) {
                 throw new ApiException(HttpStatus.CONFLICT, "NOT_ANSWERED", "Answer the call first.");
             }
+            requireCurrent(c, stepId);
             c.timeouts++;
             if (c.repeatable == null || c.timeouts >= 3) {
                 refusePendingCashout(c); // silence is never a yes
-                return goodbye(c, "common.timeout_goodbye");
+                return sent(c, goodbye(c, "common.timeout_goodbye"));
             }
-            return c.timeouts == 1 ? c.repeatable : help(c);
+            return sent(c, c.timeouts == 1 ? c.repeatable : help(c));
         }
+    }
+
+    public Step timeout(String callId) {
+        return timeout(callId, null);
+    }
+
+    /**
+     * A key press or timeout answers one Step. If a newer Step has been sent since (a double press, a timeout
+     * that fired while a key was in flight), this one is stale and must not move the call on.
+     */
+    private static void requireCurrent(Call c, Integer stepId) {
+        if (stepId != null && stepId != c.stepId) {
+            throw new ApiException(HttpStatus.CONFLICT, "STALE_STEP",
+                    "That was for an earlier prompt. Use the latest step (stepId " + c.stepId + ").");
+        }
+    }
+
+    /** Every Step leaves through here, with a new stepId. */
+    private static Step sent(Call c, Step s) {
+        c.stepId++;
+        return s.withStepId(c.stepId);
     }
 
     /** She hung up, or declined a ringing call. Safe to call twice. */
