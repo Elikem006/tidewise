@@ -23,8 +23,7 @@ later Africa's Talking line behave the same. The phone never decides anything ab
     { "key": "cashout.notes", "text": "You will get one 50-cedi note and one 20-cedi note.",
       "parts": [ {"key": "cashout.notes.1", "text": "You will get"},
                  {"key": null, "text": "one 50-cedi note and one 20-cedi note",
-                  "notes": [ {"note": 50, "count": 1}, {"note": 20, "count": 1} ]},
-                 {"key": "cashout.notes.2", "text": "."} ] },
+                  "notes": [ {"note": 50, "count": 1}, {"note": 20, "count": 1} ]} ] },
     { "key": "cashout.confirm", "text": "Press 1 to approve, or 2 to refuse." }
   ],
   "input": { "maxDigits": 1, "timeoutSec": 15, "secret": false, "finishOnKey": null },
@@ -36,7 +35,7 @@ later Africa's Talking line behave the same. The phone never decides anything ab
 | Field | Meaning |
 |---|---|
 | `say` | Play in order. For each item, play `/voice/{lang}/{key}.mp3` if it exists, else speak `text` (English). May be **empty**: play nothing and keep waiting (see "stray #"). |
-| `say[].parts` | Only when the prompt has placeholders. Recorded pieces are `{key}.1`, `{key}.2`, ... and filled-in values have `key: null`. A money value also has `amount` ("70.00"); a cash-out note breakdown has `notes` ([{note, count}]), so number and note clips can be played instead of the English `text`. |
+| `say[].parts` | Only when the prompt has placeholders. Recorded pieces are `{key}.1`, `{key}.2`, ... and filled-in values have `key: null`. Punctuation alone (the "." after a value) gets no piece, so every piece can be recorded. A money value also has `amount` ("70.00"); a cash-out note breakdown has `notes` ([{note, count}]), so number and note clips can be played instead of the English `text`. |
 | `input` | `null` when nothing is collected. |
 | `input.maxDigits` | 1 = a menu: send each key at once. More = typing: collect digits. |
 | `input.finishOnKey` | `"#"` while typing (number, amount, PIN); `null` on menus. |
