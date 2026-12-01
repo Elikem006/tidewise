@@ -160,7 +160,9 @@ class VoiceFlowTest {
     void hashAloneGoesBackWhileTypingAndCancelsAtThePin() throws Exception {
         JsonNode s = press(press(call(HERO_PHONE), "2"), "");
         assertThat(s.get("state").asText()).isEqualTo("MAIN_MENU");
-        s = press(press(press(s, "2"), HELPER_PHONE), "#");
+        s = press(press(press(s, "2"), HELPER_PHONE), "#");   // the "then press hash" after a full number
+        assertThat(s.get("state").asText()).isEqualTo("SEND_AMOUNT");
+        s = press(s, "#");                                       // a second # really goes back
         assertThat(s.get("state").asText()).isEqualTo("MAIN_MENU");
         s = press(press(press(press(s, "2"), HELPER_PHONE), "30"), "1");
         assertThat(s.get("input").get("finishOnKey").asText()).isEqualTo("#");
@@ -380,7 +382,10 @@ class VoiceFlowTest {
         assertThat(keys(press(s, "0"))).containsExactly("help.language", "lang.first");
         assertThat(keys(press(s, "5"))).containsExactly("common.invalid", "lang.first");
 
-        JsonNode menu = press(s, "2");
+        JsonNode offer = press(s, "2");
+        assertThat(offer.get("state").asText()).isEqualTo("PRACTICE_OFFER");
+        assertThat(offer.get("lang").asText()).isEqualTo("dag");
+        JsonNode menu = silence(offer);   // skip the practice
         assertThat(menu.get("state").asText()).isEqualTo("MAIN_MENU");
         assertThat(menu.get("lang").asText()).isEqualTo("dag");
         assertThat(keys(menu)).containsExactly("main.welcome", "main.keys", "main.menu");
@@ -456,7 +461,7 @@ class VoiceFlowTest {
         assertThat(parts.get(1).get("amount").asText()).isEqualTo("280.00");
         assertThat(parts.get(0).has("amount")).isFalse();
 
-        JsonNode rb = press(press(press(press(bal, "#"), "2"), HELPER_PHONE), "30");
+        JsonNode rb = press(press(press(press(press(bal, "*"), "#"), "2"), HELPER_PHONE), "30");
         JsonNode rbParts = rb.get("say").get(0).get("parts");
         assertThat(rbParts.get(1).get("amount").asText()).isEqualTo("30.00");
         // a name is text only

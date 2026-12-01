@@ -5,6 +5,10 @@ public enum CallState {
     RINGING,
     /** Her first call: English or Dagbani, before anything else. */
     LANGUAGE_FIRST,
+    /** Her first call, after the language: "press any key to practise the keypad, or wait to skip". */
+    PRACTICE_OFFER,
+    /** Keypad practice: no money, no PIN. Every key, even * 0 #, is a lesson answer. */
+    PRACTICE,
     MAIN_MENU,
     BALANCE,
     SEND_NUMBER,
