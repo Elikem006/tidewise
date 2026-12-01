@@ -206,6 +206,15 @@ replaces any key it has (same `{placeholders}`). Keys are fixed once frozen; wor
 machine-translated, never text-to-speech. A prompt with placeholders is split into `{key}.1.mp3`, `{key}.2.mp3`, ...
 around the values. Until a recording exists, the phone speaks the English text.
 
+**Dagbani recordings in the repo (1 Dec):** `static/voice/dag/` holds 18 clips from the native speaker, converted
+from .m4a to .mp3 with leading and trailing silence trimmed (no other editing). Whole prompts: `lang.set`,
+`main.goodbye`, `main.menu`, `pin.enter`, `send.enter_amount`, `send.enter_number`. Pieces: `send.done.1-3`,
+`send.readback.1-3`, `cashout.done.1-2`, `cashout.readback.1-2`, `history.say.1`, `balance.say.2`.
+**Not used yet** (the files don't match a piece, or sound longer than their piece; re-record or re-label):
+`main.welcome`, `pin.locked`, `pin.wrong`, `limit.daily` (a whole sentence with the value left out, no piece number),
+`cashout.readback.3` (13 s for "cash."), `cashout.done.3` (the prompt has no third piece). Everything else still falls
+back to the English text, so a Dagbani call is part recorded, part English until the rest is recorded.
+
 ## Endpoints
 All errors use `{"success": false, "code", "error"}`.
 
