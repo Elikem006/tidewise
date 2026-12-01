@@ -8,6 +8,7 @@ import com.tidewise.domain.Language;
 import com.tidewise.wallet.CashNotes;
 import com.tidewise.wallet.MoneyReceivedEvent;
 import com.tidewise.wallet.PinGuard;
+import com.tidewise.wallet.TrustedContactAlertEvent;
 import com.tidewise.wallet.WalletProperties;
 import com.tidewise.wallet.WalletService;
 import org.springframework.http.HttpStatus;
@@ -49,7 +50,7 @@ public class VoiceFlowService {
     /** One-key menus, where 0 means help. */
     private static final Set<CallState> MENUS = Set.of(CallState.MAIN_MENU, CallState.BALANCE, CallState.HISTORY,
             CallState.LANGUAGE, CallState.LANGUAGE_FIRST, CallState.SEND_READBACK, CallState.SEND_HELD,
-            CallState.CASHOUT_READBACK, CallState.RECEIVE_ALERT);
+            CallState.CASHOUT_READBACK, CallState.RECEIVE_ALERT, CallState.HELPER_ALERT);
     /** Alerts read out one by one; any more are summed up ("You also have 2 more payments"). */
     private static final int ALERTS_READ = 3;
 
@@ -107,6 +108,20 @@ public class VoiceFlowService {
         calls.ring(e.toPhone(), Call.IncomingReason.RECEIVED, null);
     }
 
+    /**
+     * A large send or cash-out from a wallet with a trusted contact, now committed: ring the contact (they also get
+     * the SMS). If they are on a call or something more important is ringing, the SMS is the alert.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onTrustedContactAlert(TrustedContactAlertEvent e) {
+        String phone = PhoneNumbers.tryNormalize(e.contactPhone());
+        if (phone == null || calls.onCall(phone)) return;
+        Call c = calls.ring(phone, Call.IncomingReason.HELPER_ALERT, null);
+        synchronized (c) {
+            if (c.incomingReason == Call.IncomingReason.HELPER_ALERT && c.helperAlert == null) c.helperAlert = e;
+        }
+    }
+
     public record Incoming(boolean ringing, String callId, String reason) {}
 
     /** The browser phone polls this to know when to ring. */
@@ -129,6 +144,11 @@ public class VoiceFlowService {
                 // The agent is waiting: go straight to the read-back, in her saved language.
                 c.lang = wallets.find(c.phone).map(WalletService.WalletView::lang).orElse("en");
                 return sent(c, cashoutReadback(c));
+            }
+            if (c.incomingReason == Call.IncomingReason.HELPER_ALERT) {
+                // They may not have a wallet: their own language if they do, else English.
+                c.lang = wallets.find(c.phone).map(WalletService.WalletView::lang).orElse("en");
+                return sent(c, helperAlert(c));
             }
             if (c.incomingReason == Call.IncomingReason.RECEIVED) {
                 c.lang = wallets.find(c.phone).map(WalletService.WalletView::lang).orElse("en");
@@ -247,6 +267,7 @@ public class VoiceFlowService {
             case SEND_READBACK -> sendReadbackKey(c, keys);
             case SEND_HELD -> heldKey(c, keys);
             case RECEIVE_ALERT -> receiveKey(c, keys);
+            case HELPER_ALERT -> "#".equals(keys) ? goodbye(c, "main.goodbye") : invalid(c);
             case CASHOUT_READBACK -> cashoutReadbackKey(c, keys);
             case PIN -> switch (c.pinFor) {
                 case CASHOUT -> cashoutPin(c, keys);
@@ -514,6 +535,22 @@ public class VoiceFlowService {
         return say;
     }
 
+    // ── Trusted contact alert ──────────────────────────────────────────
+
+    /**
+     * "This is TideWise, with a safety alert. Zuweira Abdulai is sending 250 cedis to Issahaku Mahama. If this was not
+     * expected, please call Zuweira." No menu and nothing about her account: only what happened, so they can check on her.
+     */
+    private Step helperAlert(Call c) {
+        TrustedContactAlertEvent e = c.helperAlert;
+        if (e == null) return goodbye(c, "main.goodbye");
+        Step.Say what = e.cashOut()
+                ? prompts.say("helper.cashout", Map.of("owner", e.ownerName(), "amount", Prompts.amount(e.amount()), "name", e.counterparty()))
+                : prompts.say("helper.send", Map.of("owner", e.ownerName(), "amount", Prompts.amount(e.amount()), "name", e.counterparty()));
+        return step(c, CallState.HELPER_ALERT, List.of(prompts.say("helper.intro"), what,
+                prompts.say("helper.menu", Map.of("first", com.tidewise.service.Names.first(e.ownerName())))), Step.Input.menu());
+    }
+
     // ── Agent cash-out, approved on her own phone ─────────────────────
 
     private Step cashoutReadback(Call c) {
@@ -688,6 +725,7 @@ public class VoiceFlowService {
             case CASHOUT_READBACK -> "help.cashout";
             case SEND_HELD -> "help.held";
             case RECEIVE_ALERT -> "help.receive";
+            case HELPER_ALERT -> "help.helper";
             default -> "help.main";
         };
     }

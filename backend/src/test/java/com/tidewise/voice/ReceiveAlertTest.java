@@ -145,7 +145,8 @@ class ReceiveAlertTest {
     @Test
     void aHeldSendRingsOnlyWhenItIsReleased() throws Exception {
         walletService.send(HERO_PHONE, HELPER_PHONE, new BigDecimal("201"), "1234");
-        assertThat(incoming(HELPER_PHONE).get("ringing").asBoolean()).isFalse();
+        // Rabi is also Zuweira's trusted contact: the hold rings the safety alert, not a "money received" one
+        assertThat(incoming(HELPER_PHONE).get("reason").asText()).isEqualTo("HELPER_ALERT");
         transfers.findAll().forEach(p -> { p.setReleaseAt(Instant.now().minusSeconds(1)); transfers.save(p); });
         assertThat(releaser.releaseDue()).isEqualTo(1);
         assertThat(text(answer(HELPER_PHONE))).contains("Zuweira Abdulai sent you 201 cedis.");

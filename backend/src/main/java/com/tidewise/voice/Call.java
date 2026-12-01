@@ -9,7 +9,7 @@ import java.time.Instant;
  */
 final class Call {
 
-    enum IncomingReason { CALLBACK, CASHOUT_APPROVAL, RECEIVED }
+    enum IncomingReason { CALLBACK, CASHOUT_APPROVAL, RECEIVED, HELPER_ALERT }
 
     final String id;
     /** E.164 */
@@ -40,6 +40,9 @@ final class Call {
     int practiceWrong;
     /** The last step without any one-off feedback ("Sorry, that key..."), for 9 = repeat and for timeouts. */
     Step repeatable;
+
+    /** Set on a trusted-contact alert call: what to tell them. */
+    com.tidewise.wallet.TrustedContactAlertEvent helperAlert;
 
     /** Set on a cash-out approval call. */
     Long cashoutId;

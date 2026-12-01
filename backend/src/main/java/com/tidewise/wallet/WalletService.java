@@ -280,6 +280,8 @@ public class WalletService {
         if (alerts(src, amt)) {
             sms.queue(src.getTrustedContactPhone(), "WALLET_ALERT",
                     templates.walletAlertSend(src.getLanguage(), Names.first(src.getName()), amt, toLabel, now));
+            events.publishEvent(new TrustedContactAlertEvent(src.getTrustedContactPhone(), src.getName(), false, amt,
+                    dst.getName()));
         }
         return new Outcome(Status.OK, 0, amt, Money.of(src.getBalance()), ref, toLabel);
     }
@@ -312,6 +314,8 @@ public class WalletService {
         if (alerts(src, amt)) {
             sms.queue(src.getTrustedContactPhone(), "WALLET_ALERT",
                     templates.walletAlertSend(src.getLanguage(), Names.first(src.getName()), amt, toLabel, now));
+            events.publishEvent(new TrustedContactAlertEvent(src.getTrustedContactPhone(), src.getName(), false, amt,
+                    dst.getName()));
         }
         return new Outcome(Status.OK, 0, amt, Money.of(src.getBalance()), ref, toLabel, p.getId(), p.getReleaseAt());
     }
@@ -391,6 +395,8 @@ public class WalletService {
         if (alerts(locked, amt)) {
             sms.queue(locked.getTrustedContactPhone(), "WALLET_ALERT",
                     templates.walletAlertCashout(locked.getLanguage(), Names.first(locked.getName()), amt, agentLabel, now));
+            events.publishEvent(new TrustedContactAlertEvent(locked.getTrustedContactPhone(), locked.getName(), true, amt,
+                    agentLabel));
         }
         return new Outcome(Status.OK, 0, amt, Money.of(locked.getBalance()), ref, agentLabel);
     }
