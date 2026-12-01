@@ -78,8 +78,12 @@ function speak(lines, done) {
 }
 
 /* ---------- screen ---------- */
+const noteText = n => `${n.count} × ${n.note}-cedi ${n.note === 1 ? 'coin' : 'note'}`;
 function render() {
   const busy = view.call !== 'idle';
+  const notes = (view.status === 'waiting' || view.status === 'approved') ? (view.notes || []) : [];
+  $('notes').replaceChildren(...notes.map(n => Object.assign(document.createElement('li'), { textContent: noteText(n) })));
+  $('notes').hidden = $('notesTitle').hidden = notes.length === 0;
   $('status').textContent = STATUS[view.status];
   $('status').dataset.s = view.status;
   $('callState').textContent = { idle: 'No call', ringing: 'Incoming call: TideWise', active: 'On call', ending: 'Ending call' }[view.call];

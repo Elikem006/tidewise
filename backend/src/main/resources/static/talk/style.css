@@ -13,6 +13,8 @@ button{font:inherit;font-weight:600;padding:10px 16px;border:0;border-radius:8px
 button:disabled{opacity:.35;cursor:default}
 :focus-visible{outline:3px solid #ffd166;outline-offset:2px}
 #error{color:#ffb4a8;min-height:1.4em}
+#notesTitle{font-size:16px;margin:14px 0 4px}
+#notes{margin:0;padding-left:26px;font-size:22px;font-weight:600}
 #status{font-size:30px;font-weight:700;text-align:center;padding:24px 8px;border-radius:10px;background:#274b5c}
 #status[data-s=ringing],#status[data-s=waiting]{background:#ffd166;color:#1b1400}
 #status[data-s=approved]{background:#1f8a4c}

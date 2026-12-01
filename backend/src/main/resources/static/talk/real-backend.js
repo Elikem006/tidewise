@@ -4,13 +4,14 @@
  * Open index.html?mock to use the offline stand-in instead.
  */
 (function (root) {
-  const PHONE = '0245100001';                       // sample customer: the browser phone is hers
+  const DEFAULT_PHONE = '0245100001';               // sample customer: the browser phone is hers unless ?phone= says otherwise
   const STATUS = { WAITING_APPROVAL: 'waiting', APPROVED: 'approved', REFUSED: 'declined',
     EXPIRED: 'timeout', PIN_LOCKED: 'failed', DECLINED: 'failed' };
 
-  function create({ base, fetchFn, every, role }) {
+  function create({ base, fetchFn, every, role, phone }) {
+    const PHONE = phone || DEFAULT_PHONE;
     let callId = null, step = null, ringing = false, buffer = '', swallowHash = false;
-    let status = 'ready', cashoutId = null, epoch = 0;
+    let status = 'ready', cashoutId = null, cashoutNotes = [], epoch = 0;
     const api = { SAMPLE: { phone: PHONE } };
 
     async function http(path, body) {
@@ -30,7 +31,7 @@
       const input = step && step.input;
       const call = ringing ? 'ringing' : !step ? 'idle' : step.end ? 'ending' : 'active';
       const secret = !!(input && input.secret);
-      return { ok: true, error: null, say, call, status,
+      return { ok: true, error: null, say, call, status, notes: cashoutNotes,
         expect: call !== 'active' || !input ? 'none' : secret ? 'pin' : 'keys',
         pinCount: secret ? buffer.length : 0,
         entry: input && !secret && input.maxDigits > 1 ? buffer : '',
@@ -86,12 +87,12 @@
           const agents = await http('/api/demo/agents');
           const made = await http('/api/agent/cashouts',
             { agentId: agents[0].id, customerPhone: e.phone, amount: Number(e.amount) });
-          cashoutId = made.id; status = STATUS[made.status] || 'waiting';
+          cashoutId = made.id; cashoutNotes = made.notes || []; status = STATUS[made.status] || 'waiting';
           return view();
         }
         case 'reset': {
           if (callId) await http(`/api/voice/calls/${callId}/hangup`, {}).catch(() => {});
-          clear(); cashoutId = null; status = 'ready';
+          clear(); cashoutId = null; cashoutNotes = []; status = 'ready';
           await http(`/api/demo/wallets/${PHONE}/unlock`, {});
           return view();
         }
@@ -117,6 +118,7 @@
         if (cashoutId !== null) {
           const id = cashoutId, c = await http(`/api/agent/cashouts/${id}`);
           if (id === cashoutId && STATUS[c.status]) {
+            if (Array.isArray(c.notes)) cashoutNotes = c.notes;
             if (STATUS[c.status] !== status) { status = STATUS[c.status]; onStatus(status); }
             if (c.status !== 'WAITING_APPROVAL') cashoutId = null;
           }
@@ -136,11 +138,14 @@
     return api;
   }
 
-  if (typeof module !== 'undefined') module.exports = { create, PHONE };
+  if (typeof module !== 'undefined') module.exports = { create, PHONE: DEFAULT_PHONE };
   else if (!location.search.includes('mock')) {
     const base = location.protocol === 'file:' ? 'http://localhost:8080' : '';
-    const role = new URLSearchParams(location.search).get('view');
-    const real = create({ base, fetchFn: (...a) => fetch(...a), every: 1000, role });
+    const params = new URLSearchParams(location.search);
+    const role = params.get('view');
+    const asked = params.get('phone');                 // ?phone=0245100002 rings that sample wallet instead
+    const phone = /^\d{10}$/.test(asked || '') ? asked : undefined;
+    const real = create({ base, fetchFn: (...a) => fetch(...a), every: 1000, role, phone });
     root.Backend = real; root.SAMPLE = real.SAMPLE;
   }
 })(this);
