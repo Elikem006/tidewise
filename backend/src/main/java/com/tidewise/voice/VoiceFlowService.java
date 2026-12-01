@@ -297,6 +297,24 @@ public class VoiceFlowService {
         }
     }
 
+    public record Cleared(int callsEnded, int cashoutsRefused) {}
+
+    /**
+     * Demo only: un-stick her phone. Ends every call or ring on it (each one refuses its own cash-out, as a
+     * hang-up does), then refuses any cash-out still waiting with no call, e.g. after the browser phone was
+     * reloaded mid-call. The agent can then ask again at once instead of waiting 2 minutes for it to expire.
+     */
+    public Cleared clear(String phone) {
+        String e164 = PhoneNumbers.normalize(phone);
+        int ended = 0;
+        for (Call c : calls.openFor(e164)) {
+            hangup(c.id);
+            ended++;
+        }
+        int refused = cashouts.refuseAllWaiting(e164);
+        return new Cleared(ended, refused);
+    }
+
     /** She hung up, or declined a ringing call. Safe to call twice. */
     public void hangup(String callId) {
         calls.find(callId).ifPresent(c -> {
