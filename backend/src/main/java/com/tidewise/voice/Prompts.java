@@ -119,8 +119,8 @@ public class Prompts {
             // Help: 0 on a menu, the second silence, or the third wrong key in a row.
             Map.entry("help.main", "Star repeats, 5 practises the keypad, hash goes back. Names and amounts are read to you before you confirm."),
             // Data sharing (docs/VOICE.md): off by default, a yes needs her PIN, stopping doesn't. Only the choice is stored.
-            Map.entry("data.offer", "Would you like to help TideWise learn Dagbani and work better? Press 1 to hear more, or 2 for no."),
-            Map.entry("data.detail", "We would keep which keys you press, and later practice words you record. Never your PIN or payments."),
+            Map.entry("data.offer", "Would you like to help train TideWise's Dagbani voice and language models? Press 1 to hear more, or 2 for no."),
+            Map.entry("data.detail", "Your key presses, and later practice words you record, would train our models. Never your PIN or payments."),
             Map.entry("data.choice", "Press 1 to share both, 2 for key presses only, or 3 for no. TideWise works the same either way."),
             Map.entry("pin.enter_consent", "To save your choice, enter your 4-digit PIN on your keypad."),
             Map.entry("data.saved", "Saved, you are sharing {what}. To stop at any time, press 8 on the main menu."),

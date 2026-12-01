@@ -93,12 +93,16 @@ public class WalletService {
     private final ConsentEventRepository consents;
 
     /** The wording version she heard for the data-sharing question (docs/VOICE.md). Bump it when the prompts change. */
-    public static final String CONSENT_SCRIPT = "data-v1";
+    public static final String CONSENT_SCRIPT = "data-v2";
     /** The data-sharing question is put to her at most this many times, then never again unless she asks (menu 8). */
     static final int MAX_DATA_OFFERS = 2;
 
     /** Her current choice, for the demo consent panel. Never a PIN, never her payments. */
-    public record ConsentView(String phone, String firstName, String level, String scriptVersion, String lang, Instant at) {}
+    public record ConsentView(String phone, String firstName, String level, String purposes, String scriptVersion,
+                              String lang, Instant at) {}
+
+    /** The kinds of data a future training job may ask for. */
+    public enum TrainingData { USAGE, VOICE }
 
     public WalletService(WalletRepository wallets, WalletTxRepository txs, PendingTransferRepository transfers,
                          AgentRepository agents, PinGuard pins, SmsService sms, SmsTemplates templates,
@@ -255,6 +259,20 @@ public class WalletService {
         consents.save(new ConsentEvent(w.getPhone(), level, CONSENT_SCRIPT, lang == null ? "en" : lang, "voice", clock.instant()));
     }
 
+    /**
+     * The one check any future model-training job must make before using someone's data: her LATEST choice must cover
+     * model training, and, for her recordings, speech recordings too. A stop (NONE) or no answer means no.
+     */
+    @Transactional(readOnly = true)
+    public boolean mayUseForTraining(String phone, TrainingData kind) {
+        String e164 = PhoneNumbers.tryNormalize(phone);
+        if (e164 == null) return false;
+        return consents.findFirstByPhoneOrderByIdDesc(e164)
+                .filter(e -> e.covers(ConsentEvent.MODEL_TRAINING))
+                .filter(e -> kind != TrainingData.VOICE || e.covers(ConsentEvent.SPEECH_RECORDINGS))
+                .isPresent();
+    }
+
     /** Demo: the latest choice of every wallet that has made one. */
     @Transactional(readOnly = true)
     public List<ConsentView> consents() {
@@ -263,7 +281,7 @@ public class WalletService {
         List<ConsentView> out = new java.util.ArrayList<>();
         latest.values().forEach(e -> out.add(new ConsentView(PhoneNumbers.toLocal(e.getPhone()),
                 wallets.findByPhone(e.getPhone()).map(w -> Names.first(w.getName())).orElse(""),
-                e.getLevel().name(), e.getScriptVersion(), e.getLang(), e.getCreatedAt())));
+                e.getLevel().name(), e.getPurposes(), e.getScriptVersion(), e.getLang(), e.getCreatedAt())));
         return out;
     }
 

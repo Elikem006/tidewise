@@ -22,6 +22,22 @@ public class ConsentEvent {
     /** NONE: nothing is shared. USAGE: key presses and timings, no audio. VOICE: usage plus, later, practice recordings. */
     public enum Level { NONE, USAGE, VOICE }
 
+    /** What the data may be used for, as she heard it (data-v2 wording). */
+    public static final String SERVICE_IMPROVEMENT = "SERVICE_IMPROVEMENT";
+    /** Training TideWise's own models, including speech and language models for Dagbani. */
+    public static final String MODEL_TRAINING = "MODEL_TRAINING";
+    /** Her practice recordings of made-up words and amounts may be kept (VOICE only). */
+    public static final String SPEECH_RECORDINGS = "SPEECH_RECORDINGS";
+
+    /** The purposes a level covers under the current wording. NONE covers nothing. */
+    public static String purposesFor(Level level) {
+        return switch (level) {
+            case NONE -> "";
+            case USAGE -> SERVICE_IMPROVEMENT + "," + MODEL_TRAINING;
+            case VOICE -> SERVICE_IMPROVEMENT + "," + MODEL_TRAINING + "," + SPEECH_RECORDINGS;
+        };
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -42,12 +58,24 @@ public class ConsentEvent {
     @Column(nullable = false, length = 8)
     private String lang;
 
+    /**
+     * The purposes she agreed to, fixed at the moment she chose (comma-separated, e.g. "SERVICE_IMPROVEMENT,MODEL_TRAINING").
+     * Stored, not worked out later, so a future change of what a level means never stretches an old yes.
+     */
+    @Column(length = 80)
+    private String purposes;
+
     /** Where she chose: "voice" (the phone call). */
     @Column(nullable = false, length = 8)
     private String channel;
 
     @Column(nullable = false)
     private Instant createdAt;
+
+    /** True if this choice covers the purpose (one of the constants above). */
+    public boolean covers(String purpose) {
+        return purposes != null && java.util.Arrays.asList(purposes.split(",")).contains(purpose);
+    }
 
     public ConsentEvent(String phone, Level level, String scriptVersion, String lang, String channel, Instant at) {
         this.phone = phone;
@@ -56,5 +84,6 @@ public class ConsentEvent {
         this.lang = lang;
         this.channel = channel;
         this.createdAt = at;
+        this.purposes = purposesFor(level);
     }
 }

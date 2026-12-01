@@ -107,7 +107,7 @@ class ConsentFlowTest {
         JsonNode s = sendThirty(call(HERO_PHONE));
         assertThat(keys(s)).containsExactly("send.done", "data.offer");
         assertThat(s.get("state").asText()).isEqualTo("DATA_OFFER");
-        assertThat(text(s)).endsWith("Would you like to help TideWise learn Dagbani and work better? Press 1 to hear more, or 2 for no.");
+        assertThat(text(s)).endsWith("Would you like to help train TideWise's Dagbani voice and language models? Press 1 to hear more, or 2 for no.");
         assertThat(walletService.balance(HERO_PHONE)).isEqualByComparingTo("250");   // the money moved as usual
         assertThat(keys(press(s, "0"))).startsWith("help.data");                     // 0 is help, as on every menu
         assertThat(level()).isEqualTo(ConsentEvent.Level.NONE);
@@ -143,6 +143,7 @@ class ConsentFlowTest {
         assertThat(panel.get(0).get("phone").asText()).isEqualTo(HERO_PHONE);
         assertThat(panel.get(0).get("firstName").asText()).isEqualTo("Zuweira");
         assertThat(panel.get(0).get("level").asText()).isEqualTo("VOICE");
+        assertThat(panel.get(0).get("purposes").asText()).isEqualTo("SERVICE_IMPROVEMENT,MODEL_TRAINING,SPEECH_RECORDINGS");
         assertThat(String.join("\n", bodies)).doesNotContain("1234").doesNotContain("9999");   // the PIN never comes back
     }
 
@@ -245,6 +246,37 @@ class ConsentFlowTest {
         JsonNode ring = http(get("/api/demo/phones/" + HERO_PHONE + "/incoming"));
         JsonNode menu = http(post("/api/voice/calls/" + ring.get("callId").asText() + "/answer"));
         assertThat(keys(sendThirty(menu))).containsExactly("send.done", "main.menu");
+    }
+
+    /** What a future model-training job may use: only what her latest choice covers. */
+    @Test
+    void trainingUsesOnlyWhatHerLatestChoiceCovers() throws Exception {
+        // never asked: nothing
+        assertThat(walletService.mayUseForTraining(HERO_PHONE, WalletService.TrainingData.USAGE)).isFalse();
+
+        // key presses only: usage data may train models, her recordings may not
+        press(press(press(sendThirty(call(HERO_PHONE)), "1"), "2"), "1234");
+        assertThat(walletService.mayUseForTraining(HERO_PHONE, WalletService.TrainingData.USAGE)).isTrue();
+        assertThat(walletService.mayUseForTraining(HERO_PHONE, WalletService.TrainingData.VOICE)).isFalse();
+        ConsentEvent usage = consents.findFirstByPhoneOrderByIdDesc("+233245100001").orElseThrow();
+        assertThat(usage.getPurposes()).isEqualTo("SERVICE_IMPROVEMENT,MODEL_TRAINING");
+        assertThat(usage.getScriptVersion()).isEqualTo("data-v2");
+
+        // she stops (menu 8, then 1): nothing may be used any more, whatever she agreed to before
+        press(press(call(HERO_PHONE), "8"), "1");
+        assertThat(walletService.mayUseForTraining(HERO_PHONE, WalletService.TrainingData.USAGE)).isFalse();
+        assertThat(walletService.mayUseForTraining(HERO_PHONE, WalletService.TrainingData.VOICE)).isFalse();
+        assertThat(consents.findFirstByPhoneOrderByIdDesc("+233245100001").orElseThrow().getPurposes()).isEmpty();
+
+        // later she opts in to both herself (menu 8, 1 to hear about it, 1 both, her PIN): recordings too
+        press(press(press(press(call(HERO_PHONE), "8"), "1"), "1"), "1234");
+        assertThat(walletService.mayUseForTraining(HERO_PHONE, WalletService.TrainingData.USAGE)).isTrue();
+        assertThat(walletService.mayUseForTraining(HERO_PHONE, WalletService.TrainingData.VOICE)).isTrue();
+        // every choice stays in the log (append-only); only the latest counts
+        assertThat(consents.findAllByOrderByIdAsc()).hasSize(3);
+        // someone without a wallet, or a bad number: no
+        assertThat(walletService.mayUseForTraining("0249999999", WalletService.TrainingData.USAGE)).isFalse();
+        assertThat(walletService.mayUseForTraining("not a number", WalletService.TrainingData.USAGE)).isFalse();
     }
 
     @Test

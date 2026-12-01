@@ -268,7 +268,7 @@ Reset: stop the server and delete `backend/data/`; the seed comes back on the ne
 `demo-pin=1234`. Offline by default: H2, `SMS_MODE=log`, `MOMO_MODE=simulated`.
 
 ## Data sharing (built, `[CONTRACT]`)
-Asks her, in her own language, whether TideWise may keep data to improve the service. Rules:
+Asks her, in her own language, whether TideWise may keep data to improve the service and to **train its models, including Dagbani speech and language models**. Rules:
 - **Off by default.** Silence, `#`, a hang-up, 2, 3 or a wrong PIN always mean no. TideWise works the same whatever she chooses.
 - **When it's asked:** right after a `send.done` (instead of the main menu), only if she has never answered, at most twice in all,
   and at most once per call. Never on a first call, never on a call we rang (cash-out, money received, helper alert, ring-back),
@@ -277,7 +277,12 @@ Asks her, in her own language, whether TideWise may keep data to improve the ser
   **Stopping needs no PIN** (main menu 8, then 1), like cancelling a held send.
 - **Two levels:** `USAGE` (which keys she presses, timings, where she hangs up; no audio) and `VOICE` (usage plus, later,
   practice recordings of made-up words and amounts). Real payments, names, amounts and the PIN are never in the shared data.
-- **Every answer is a `ConsentEvent`**: phone, level (`NONE`, `USAGE`, `VOICE`), `scriptVersion` (now `data-v1`), `lang`,
+- **What each level allows** (the `purposes` stored with her choice, fixed at the moment she chose):
+  `USAGE` = `SERVICE_IMPROVEMENT`, `MODEL_TRAINING` (on usage data only); `VOICE` = those plus `SPEECH_RECORDINGS`
+  (her practice recordings may be kept and used to train speech and language models). `NONE` allows nothing.
+- **Training rule:** any future training job must check `WalletService.mayUseForTraining(phone, USAGE | VOICE)` before
+  using someone's data. It looks at her **latest** choice only, so a stop is honoured at once.
+- **Every answer is a `ConsentEvent`**: phone, level (`NONE`, `USAGE`, `VOICE`), `purposes`, `scriptVersion` (now `data-v2`), `lang`,
   `channel` (`voice`), time. Append-only; the latest event is her choice. A no is recorded too, so she isn't asked again.
   Stopping marks her data for deletion and keeps it out of any future training.
 - **Prototype:** only the choice is stored. Nothing is recorded and no key presses are kept, whatever she chose.
@@ -293,8 +298,8 @@ Main menu 8 isn't read out in `main.menu`, to keep it short. It's announced in `
 
 | Key | English |
 |---|---|
-| `data.offer` | Would you like to help TideWise learn Dagbani and work better? Press 1 to hear more, or 2 for no. |
-| `data.detail` | We would keep which keys you press, and later practice words you record. Never your PIN or payments. |
+| `data.offer` | Would you like to help train TideWise's Dagbani voice and language models? Press 1 to hear more, or 2 for no. |
+| `data.detail` | Your key presses, and later practice words you record, would train our models. Never your PIN or payments. |
 | `data.choice` | Press 1 to share both, 2 for key presses only, or 3 for no. TideWise works the same either way. |
 | `pin.enter_consent` | To save your choice, enter your 4-digit PIN on your keypad. |
 | `data.saved` | Saved, you are sharing {what}. To stop at any time, press 8 on the main menu. |
@@ -312,7 +317,7 @@ The English is shorter than first proposed: every prompt is at most two short se
 
 | Method | Path | Returns | Who |
 |---|---|---|---|
-| GET | `/api/demo/consents` | `[{phone, firstName, level, scriptVersion, lang, at}]`, the latest per wallet (demo only) | demo consent panel |
+| GET | `/api/demo/consents` | `[{phone, firstName, level, purposes, scriptVersion, lang, at}]`, the latest per wallet (demo only) | demo consent panel |
 
 `POST /api/demo/wallets/{phone}/first-call` also resets her consent question (prototype only: her choices are cleared so a new tester is asked).
 
