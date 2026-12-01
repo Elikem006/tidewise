@@ -28,10 +28,18 @@ function startRing() {
 function stopRing() { clearInterval(ringTimer); }
 
 /* ---------- speech (offline voices only, when one exists) ---------- */
+// Browsers give no gender for a voice, so a woman's voice is picked by name (Windows, Mac and Android names).
+const FEMALE = /zira|hazel|susan|heera|catherine|linda|jenny|aria|sonia|libby|natasha|clara|samantha|karen|moira|tessa|serena|fiona|female|woman/i;
+const saved = () => { try { return localStorage.getItem('voiceName'); } catch { return null; } };
 function pickVoice() {
   if (!window.speechSynthesis) { $('voiceInfo').textContent = 'No speech support. Use Chrome or Edge.'; return; }
   const local = speechSynthesis.getVoices().filter(v => v.localService && v.lang.startsWith('en'));
-  voice = local.find(v => /GH|NG|GB/.test(v.lang)) || local[0] || null;
+  const local_ = v => /GH|NG|GB/.test(v.lang);
+  voice = local.find(v => v.name === saved()) || local.find(v => FEMALE.test(v.name) && local_(v)) ||
+    local.find(v => FEMALE.test(v.name)) || local.find(local_) || local[0] || null;
+  $('voiceSelect').replaceChildren(...local.map(v => Object.assign(document.createElement('option'),
+    { value: v.name, textContent: v.name + (FEMALE.test(v.name) ? ' (female)' : ''), selected: v === voice })));
+  $('voiceSelect').hidden = local.length < 2;
   $('voiceInfo').textContent = voice ? `Offline voice: ${voice.name}` : 'WARNING: no offline English voice found. Speech may fail without internet.';
 }
 let player = null, speaking = false;
@@ -140,6 +148,12 @@ function press(k) {
   b.type = 'button'; b.textContent = k; b.onclick = () => press(k);
   $('keypad').append(b);
 });
+$('voiceSelect').onchange = () => {
+  voice = speechSynthesis.getVoices().find(v => v.name === $('voiceSelect').value) || voice;
+  try { localStorage.setItem('voiceName', voice.name); } catch { /* private window: pick again next time */ }
+  $('voiceInfo').textContent = `Offline voice: ${voice.name}`;
+  speechSynthesis.cancel(); speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance('Welcome to TideWise.'), { voice }));
+};
 $('start').onclick = () => {
   audio = new (window.AudioContext || window.webkitAudioContext)();
   audio.resume(); beep(700, 150); pickVoice();
