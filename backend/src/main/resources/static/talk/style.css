@@ -1,0 +1,101 @@
+:root{
+  --ink:#08171e; --deep:#0d2530; --panel:#12313e; --raise:#1b4152; --line:#2a5568;
+  --text:#eaf4f6; --mute:#9bb7c1;
+  --gold:#f2c14e; --gold-ink:#241a00; --aqua:#6fd8e8; --aqua-ink:#04212b;
+  --green:#34c77b; --green-ink:#03230f; --coral:#ff7a66; --coral-ink:#2c0803; --red:#c83d33;
+  --lcd:#c9e6c9; --lcd-ink:#0c2114;
+}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;min-height:100vh;font:17px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;color:var(--text);
+  background:radial-gradient(1100px 520px at 50% -180px,#164152 0,transparent 70%),var(--ink)}
+h1,h2,h3{line-height:1.15;margin:0}
+h1{font-size:24px;font-weight:750;letter-spacing:-.01em}
+h2{font-size:19px;font-weight:700;margin-bottom:16px}
+h2 small{font-size:14px;font-weight:500;color:var(--mute);margin-left:6px}
+
+header{display:flex;gap:14px;align-items:center;padding:16px 24px;flex-wrap:wrap;max-width:1280px;margin:0 auto}
+.logo{width:40px;height:40px;flex:none}
+.tag{font-size:14px;color:var(--mute);border-left:2px solid var(--gold);padding-left:12px}
+#reset{margin-left:auto}
+
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px minmax(0,1fr);gap:20px;padding:8px 24px 32px;max-width:1280px;margin:0 auto;align-items:start}
+@media(max-width:960px){main{grid-template-columns:minmax(0,1fr);padding:8px 16px 24px}header{padding:12px 16px}.phonecol{order:-1}}
+
+section{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px}
+
+/* controls */
+label{display:block;margin-bottom:14px;font-size:15px;color:var(--mute);font-weight:600}
+input:not([type=range]){display:block;width:100%;font:inherit;font-size:24px;font-weight:600;padding:10px 12px;margin-top:6px;border-radius:10px;border:2px solid var(--line);background:var(--ink);color:var(--text)}
+input:not([type=range]):focus{border-color:var(--gold);outline:none}
+button{font:inherit;font-weight:650;padding:11px 18px;border:0;border-radius:12px;background:var(--aqua);color:var(--aqua-ink);cursor:pointer;transition:transform .08s,filter .15s}
+button:hover:not(:disabled){filter:brightness(1.08)}
+button:active:not(:disabled){transform:translateY(1px) scale(.99)}
+button:disabled{opacity:.35;cursor:default}
+button.primary{background:var(--gold);color:var(--gold-ink)}
+button.ghost{background:transparent;color:var(--text);border:2px solid var(--line)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+#send{width:100%;font-size:19px;padding:14px}
+#error{color:#ffb4a8;min-height:1.5em;margin:10px 0}
+
+/* agent status */
+#status{font-size:30px;font-weight:750;text-align:center;padding:30px 12px;border-radius:14px;background:var(--raise);color:var(--text);transition:background .25s}
+#status[data-s=ringing],#status[data-s=waiting]{background:var(--gold);color:var(--gold-ink)}
+#status[data-s=approved]{background:var(--green);color:var(--green-ink)}
+#status[data-s=declined],#status[data-s=failed],#status[data-s=cancelled],#status[data-s=timeout]{background:var(--red);color:#fff}
+#notesTitle{font-size:16px;margin:20px 0 8px;color:var(--mute)}
+#notes{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+#notes li{font-size:26px;font-weight:750;background:var(--ink);border:2px solid var(--green);border-radius:12px;padding:10px 16px}
+
+/* phone */
+.phone{background:#030a0d;border-radius:36px;padding:18px;border:2px solid #25424f;box-shadow:0 20px 50px #0008, inset 0 0 0 5px #0a171d}
+.screen{background:var(--lcd);color:var(--lcd-ink);border-radius:14px;padding:16px 12px;text-align:center;min-height:112px;display:flex;flex-direction:column;justify-content:center;box-shadow:inset 0 3px 8px #0003;font-variant-numeric:tabular-nums}
+#callState{font-size:20px;font-weight:750}
+#entry{font-size:26px;letter-spacing:3px;min-height:34px}
+#dots{font-size:30px;letter-spacing:10px;min-height:40px}
+.wide{width:100%;margin-top:16px;padding:14px}
+.calls{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0 16px}
+.calls button{padding:14px}
+#answer{background:var(--green);color:var(--green-ink)}
+#hangup{background:var(--coral);color:var(--coral-ink)}
+#keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#keypad button{font-size:28px;padding:0;height:62px;background:#dfe9ec;color:#0a2530;border-radius:16px;box-shadow:0 3px 0 #8aa1aa}
+#keypad button:active:not(:disabled){box-shadow:0 0 0 #8aa1aa;transform:translateY(3px)}
+.ringing{animation:ring 1s ease-in-out infinite}
+@keyframes ring{0%,100%{box-shadow:0 20px 50px #0008,0 0 0 0 #f2c14e00,inset 0 0 0 5px #0a171d}50%{box-shadow:0 20px 50px #0008,0 0 0 10px #f2c14e66,inset 0 0 0 5px #0a171d}}
+.ringing .screen{background:var(--gold)}
+@media(prefers-reduced-motion:reduce){.ringing{animation:none;outline:4px solid var(--gold)}}
+
+/* what the customer hears */
+.voice{background:var(--ink);border-radius:12px;padding:14px;margin-bottom:16px}
+.voice label{margin-bottom:6px}
+#rate{width:100%;accent-color:var(--gold);margin:4px 0 10px}
+#voiceInfo{margin:0 0 8px;font-size:14px;color:var(--mute)}
+#voiceSelect{width:100%;font:inherit;font-size:15px;padding:9px 10px;border-radius:10px;border:2px solid var(--line);background:var(--panel);color:var(--text)}
+#captions{margin:0;padding:0;list-style:none;max-height:52vh;overflow:auto;display:grid;gap:8px;align-content:start}
+#captions:empty::before{content:"Spoken words appear here once the call is answered.";color:var(--mute);font-size:15px}
+#captions li{padding:10px 14px;border-radius:4px 14px 14px 14px;background:var(--deep);color:var(--mute)}
+#captions li:last-child{background:var(--raise);color:var(--text);font-size:20px;border-left:4px solid var(--gold)}
+
+/* start screen */
+#gate{position:fixed;inset:0;background:#08171ef2;display:grid;place-items:center;z-index:2;padding:20px}
+#gate[hidden]{display:none}
+.gate-card{max-width:460px;text-align:center}
+.gate-card h2{font-size:32px;margin-bottom:12px;letter-spacing:-.01em}
+.gate-card p{color:var(--mute);margin:0 0 28px}
+#start{font-size:26px;padding:18px 44px;background:var(--gold);color:var(--gold-ink);border-radius:16px}
+
+/* one device, one role */
+body[data-view] main{grid-template-columns:minmax(0,520px);justify-content:center}
+body[data-view=agent] main>section:not(.agent){display:none}
+body[data-view=phone] .agent,body[data-view=phone] #reset{display:none}
+body[data-view=phone]{-webkit-user-select:none;user-select:none}
+body[data-view=phone] header{padding:8px 12px}
+body[data-view=phone] .logo{width:28px;height:28px}
+body[data-view=phone] h1{font-size:18px}
+body[data-view=phone] .tag{display:none}
+body[data-view=phone] main{padding:0 8px 8px}
+body[data-view=phone] section{padding:8px;border:0;background:none}
+body[data-view=phone] h2{display:none}
+body[data-view=phone] #keypad button{height:9vh;min-height:56px;font-size:36px;touch-action:manipulation}
+body[data-view=phone] .calls button{height:76px;font-size:24px}

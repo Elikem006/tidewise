@@ -1,6 +1,6 @@
 # Status
 
-Update this in every PR. Keep it short. Last updated: Tue 1 Dec, morning.
+Update this in every PR. Keep it short. Last updated: Tue 1 Dec, 11:15.
 
 ## Deadlines
 - **Tue 1 Dec midday:** core flow works end to end; blindfolded test.
@@ -30,7 +30,7 @@ Update this in every PR. Keep it short. Last updated: Tue 1 Dec, morning.
 | Who | Lane | Task |
 |---|---|---|
 | Elikem + Joey | contract | Agree and freeze `docs/VOICE.md` (this PR) |
-| Joey | voice | Rebase `joey/talk` on `backend/at-voice`; show `notes` on the agent screen; fix `send.held` (two sentences) and the refund wording; replace `main.pending` with `main.news` / `main.cancel_held`; accept `?phone=` |
+| Joey | voice | **Done and tested by hand (cash-out + notes, send, receive ring, first call, wrong PIN, `#` back):** `static/talk/` on current backend; `notes` on the agent screen; `?phone=`; prompts file (7 keys, `PromptsFileTest` passes); female offline voice with a picker; restyled page. **Still open:** Dagbani recordings (recording sheet ready, no speaker yet) |
 | Elikem + Joey | demo | One branch with both the backend and `static/talk/`; rehearse on the demo laptop with Wi-Fi off (`DEMO-RUNBOOK`, `stage-check.ps1`) |
 | Paa Akwasi | testing | Blindfolded test at midday; `first-call` reset before each tester; findings in `docs/test-findings.md` |
 | Rahinatu | business | Business model, interviews, consent, agent training plan; Dagbani recordings (incl. `lang.first` in both languages) |
