@@ -169,6 +169,7 @@ $('agentForm').onsubmit = e => {
   send({ type: 'request', phone: $('phone').value.replace(/\s/g, ''), amount: $('amount').value.trim() });
   document.activeElement.blur();   // so keyboard keys go to the phone
 };
+window.addEventListener('pagehide', () => Backend.close?.());
 $('dial').onclick = () => { send({ type: 'dial' }); $('dial').blur(); };
 $('practise').onclick = () => { send({ type: 'practice' }); $('practise').blur(); };
 $('answer').onclick = () => { stopRing(); send({ type: 'answer' }); };

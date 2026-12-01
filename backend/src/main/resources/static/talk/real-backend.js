@@ -101,6 +101,7 @@
           if (callId) await http(`/api/voice/calls/${callId}/hangup`, {}).catch(() => {});
           clear(); cashoutId = null; cashoutNotes = []; status = 'ready';
           await http(`/api/demo/wallets/${PHONE}/unlock`, {});
+          await http(`/api/demo/phones/${PHONE}/clear`, {}).catch(() => {});   // drop any ring still waiting
           return view();
         }
         default: return view();
@@ -108,6 +109,13 @@
     }
 
     api.canPractice = true;
+
+    // Page closed or reloaded mid-call: hang up so the server is not left with a live call.
+    api.close = () => {
+      if (!callId || (step && step.end)) return;
+      try { fetchFn(`${base}/api/voice/calls/${callId}/hangup`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true }); } catch { }
+    };
 
     api.send = async e => {
       epoch++;
