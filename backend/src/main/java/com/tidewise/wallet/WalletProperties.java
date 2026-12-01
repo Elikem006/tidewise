@@ -17,6 +17,8 @@ import java.time.Duration;
  * @param demoPin        PIN given to the SAMPLE wallets by the seeder. Prototype only; never logged.
  * @param coolingOffThreshold sends OVER this amount wait {@code coolingOff} before the receiver gets them
  * @param coolingOff     how long a large send waits, during which she can cancel it
+ * @param cashNotes      cedi pieces for the cash-out breakdown, any order; must include 1
+ * @param cashCoins      which of those are spoken as coins ("one 1-cedi coin")
  */
 @ConfigurationProperties(prefix = "tidewise.wallet")
 public record WalletProperties(
@@ -26,5 +28,7 @@ public record WalletProperties(
         @DefaultValue("15m") Duration pinLock,
         @DefaultValue("1234") String demoPin,
         @DefaultValue("200") BigDecimal coolingOffThreshold,
-        @DefaultValue("2m") Duration coolingOff
+        @DefaultValue("2m") Duration coolingOff,
+        @DefaultValue({"200", "100", "50", "20", "10", "5", "2", "1"}) java.util.List<Integer> cashNotes,
+        @DefaultValue("1") java.util.List<Integer> cashCoins
 ) {}

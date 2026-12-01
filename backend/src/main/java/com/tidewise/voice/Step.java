@@ -37,10 +37,13 @@ public record Step(String callId, String state, String lang, List<Say> say, Inpu
     /**
      * A recorded piece ({@code key} set) or a filled-in value to speak ({@code key} null).
      * {@code amount} is set on money values ("280.00"), so the phone can play recorded number clips
-     * (e.g. Dagbani "280" + "cedis") instead of speaking the English {@code text}.
+     * (e.g. Dagbani "280" + "cedis") instead of speaking the English {@code text}. {@code notes} is set on a
+     * cash-out's note breakdown ([{note:50,count:2}, ...]) for the same reason.
      */
-    public record Part(String key, String text, @JsonInclude(JsonInclude.Include.NON_NULL) String amount) {
-        public Part(String key, String text) { this(key, text, null); }
+    public record Part(String key, String text, @JsonInclude(JsonInclude.Include.NON_NULL) String amount,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) List<com.tidewise.wallet.CashNotes.NoteCount> notes) {
+        public Part(String key, String text) { this(key, text, null, null); }
+        public Part(String key, String text, String amount) { this(key, text, amount, null); }
     }
 
     /**

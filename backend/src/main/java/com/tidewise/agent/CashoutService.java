@@ -4,6 +4,7 @@ import com.tidewise.common.ApiException;
 import com.tidewise.common.Money;
 import com.tidewise.common.PhoneNumbers;
 import com.tidewise.common.RateLimiter;
+import com.tidewise.wallet.CashNotes;
 import com.tidewise.wallet.WalletService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -13,6 +14,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Agent cash-out requests. The agent starts one; only her approval on her own phone (read-back, 1, PIN)
@@ -27,12 +29,16 @@ public class CashoutService {
     private static final int MAX_REQUESTS = 5;
     private static final long REQUEST_WINDOW_MS = Duration.ofMinutes(10).toMillis();
 
-    /** What the agent screen sees. Nothing about her PIN, balance or why a request was declined. */
-    public record AgentView(Long id, String status, String customerFirstName, BigDecimal amount, String agentName) {}
+    /**
+     * What the agent screen sees: the notes to count out (the same list she hears), never her PIN, balance or why a
+     * request was declined.
+     */
+    public record AgentView(Long id, String status, String customerFirstName, BigDecimal amount, String agentName,
+                            List<CashNotes.NoteCount> notes) {}
 
-    /** What her phone reads back. */
+    /** What her phone reads back, including the notes she will get. */
     public record Details(Long id, CashoutRequest.Status status, Long agentId, String agentFirstName,
-                          String agentPlace, BigDecimal amount, String customerPhone) {
+                          String agentPlace, BigDecimal amount, String customerPhone, List<CashNotes.NoteCount> notes) {
         public boolean waiting() { return status == CashoutRequest.Status.WAITING_APPROVAL; }
     }
 
@@ -43,12 +49,15 @@ public class CashoutService {
     private final WalletService wallets;
     private final RateLimiter limiter;
     private final Clock clock;
+    private final CashNotes cashNotes;
 
-    public CashoutService(CashoutRepository requests, WalletService wallets, RateLimiter limiter, Clock clock) {
+    public CashoutService(CashoutRepository requests, WalletService wallets, RateLimiter limiter, Clock clock,
+                          CashNotes cashNotes) {
         this.requests = requests;
         this.wallets = wallets;
         this.limiter = limiter;
         this.clock = clock;
+        this.cashNotes = cashNotes;
     }
 
     @Transactional
@@ -95,7 +104,8 @@ public class CashoutService {
         CashoutRequest r = load(id);
         expireIfDue(r);
         WalletService.AgentView a = wallets.agent(r.getAgentId());
-        return new Details(r.getId(), r.getStatus(), a.id(), a.firstName(), a.place(), r.getAmount(), r.getCustomerPhone());
+        return new Details(r.getId(), r.getStatus(), a.id(), a.firstName(), a.place(), r.getAmount(), r.getCustomerPhone(),
+                cashNotes.breakdown(r.getAmount()));
     }
 
     /** Her PIN, after the read-back and her "1". */
@@ -143,7 +153,8 @@ public class CashoutService {
         return requests.findById(id).orElseThrow(() -> ApiException.notFound("No cash-out with this id."));
     }
 
-    private static AgentView agentView(CashoutRequest r, String agentName, String customerFirstName) {
-        return new AgentView(r.getId(), r.getStatus().name(), customerFirstName, Money.of(r.getAmount()), agentName);
+    private AgentView agentView(CashoutRequest r, String agentName, String customerFirstName) {
+        return new AgentView(r.getId(), r.getStatus().name(), customerFirstName, Money.of(r.getAmount()), agentName,
+                cashNotes.breakdown(r.getAmount()));
     }
 }

@@ -58,7 +58,10 @@ public class Prompts {
             Map.entry("pin.wrong", "That PIN is not right, you have {tries} left. Enter your PIN again."),
             Map.entry("pin.locked", "Too many wrong PINs, so payments are locked for {minutes} minutes. Goodbye."),
             Map.entry("limit.daily", "This is over your daily limit. You can still use {remaining} today."),
-            Map.entry("cashout.readback", "{name} at {place} wants to give you {amount} cash. Press 1 to approve, 2 to refuse."),
+            Map.entry("cashout.readback", "{name} at {place} wants to give you {amount} cash."),
+            Map.entry("cashout.notes", "You will get {notes}."),
+            Map.entry("cashout.confirm", "Press 1 to approve, or 2 to refuse."),
+            Map.entry("cashout.count", "Count them: {notes}."),
             Map.entry("cashout.done", "Approved, {amount} withdrawn. Your balance is {balance}."),
             Map.entry("cashout.refused", "Refused, no money was taken. Goodbye."),
             Map.entry("cashout.expired", "This cash out request has ended. Ask the agent to send it again."),
@@ -116,6 +119,9 @@ public class Prompts {
         return new Amount(value);
     }
 
+    /** A cash-out note breakdown: spoken as text, and carried as a list for recordings. */
+    public record Notes(List<com.tidewise.wallet.CashNotes.NoteCount> notes, String spoken) {}
+
     public Prompts() {
         this(loadFile());
     }
@@ -155,6 +161,9 @@ public class Prompts {
             if (raw instanceof Amount a) {
                 v = Money.spoken(a.value());
                 parts.add(new Step.Part(null, v, Money.of(a.value()).toPlainString()));
+            } else if (raw instanceof Notes n) {
+                v = n.spoken();
+                parts.add(new Step.Part(null, v, null, n.notes()));
             } else {
                 v = raw.toString();
                 parts.add(new Step.Part(null, v));

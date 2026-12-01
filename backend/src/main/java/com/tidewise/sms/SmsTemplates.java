@@ -108,9 +108,11 @@ public class SmsTemplates {
                 "when", DAY_TIME.format(at), "balance", Money.ghsShort(balance), "ref", ref));
     }
 
-    public String walletCashout(Language lang, BigDecimal amount, String agent, Instant at, BigDecimal balance, String ref) {
+    /** {@code notes} is the short breakdown, e.g. "1x50 1x20", so she can check the cash she was given. */
+    public String walletCashout(Language lang, BigDecimal amount, String agent, Instant at, BigDecimal balance, String ref,
+                                String notes) {
         return render(lang, "wallet_cashout", Map.of("amount", Money.ghsShort(amount), "agent", trim(agent, 40),
-                "when", DAY_TIME.format(at), "balance", Money.ghsShort(balance), "ref", ref));
+                "when", DAY_TIME.format(at), "notes", notes, "balance", Money.ghsShort(balance), "ref", ref));
     }
 
     /** A large send is waiting for its cooling-off time; says when it goes and how to cancel. */

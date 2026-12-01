@@ -23,8 +23,12 @@ class WalletSmsTextsTest {
         assertThat(sent).isEqualTo("TideWise: You sent GHS30 to Rabi at Kalpohin, Tamale on 02/12 09:50. Balance GHS250. Ref TW7K3P9. Never share your PIN.");
         assertThat(t.walletReceived(Language.EN, new BigDecimal("12.5"), "Zuweira at Aboabo, Tamale", at, new BigDecimal("72.5"), "TW7K3P9"))
                 .isEqualTo("TideWise: You received GHS12.50 from Zuweira at Aboabo, Tamale on 02/12 09:50. Balance GHS72.50. Ref TW7K3P9.");
-        String cash = t.walletCashout(Language.EN, new BigDecimal("50"), "Kofi at Aboabo Market", at, new BigDecimal("230"), "TW7K3P9");
-        assertThat(cash).isEqualTo("TideWise: You withdrew GHS50 cash at Kofi at Aboabo Market on 02/12 09:50. Balance GHS230. Ref TW7K3P9. Never share your PIN.");
+        String cash = t.walletCashout(Language.EN, new BigDecimal("50"), "Kofi at Aboabo Market", at, new BigDecimal("230"), "TW7K3P9", "1x50");
+        assertThat(cash).isEqualTo("TideWise: You withdrew GHS50 at Kofi at Aboabo Market, 02/12 09:50. Notes 1x50. Balance GHS230. Ref TW7K3P9. Never share your PIN.");
+        // the longest breakdown up to 1000 cedis still fits one SMS
+        String worst = t.walletCashout(Language.EN, new BigDecimal("999"), "Kofi at Aboabo Market", at, new BigDecimal("1"), "TW7K3P9",
+                "4x200 1x100 1x50 2x20 1x5 2x2");
+        assertThat(worst.length()).isLessThanOrEqualTo(160);
         String alert = t.walletAlertCashout(Language.EN, "Zuweira", new BigDecimal("200"), "Kofi at Aboabo Market", at);
         assertThat(alert).doesNotContain("Balance");
         for (String s : new String[]{sent, cash, alert}) assertThat(s.length()).isLessThanOrEqualTo(160);
