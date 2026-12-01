@@ -64,11 +64,18 @@ public class Wallet {
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
 
+    /** How many times the data-sharing question was put to her without an answer (at most 2). Null means 0. */
+    private Integer dataOffers = 0;
+
     public Language getLanguage() {
         return language == null ? Language.EN : language;
     }
 
     public boolean isLanguageChosen() {
         return Boolean.TRUE.equals(languageChosen);
+    }
+
+    public int getDataOffers() {
+        return dataOffers == null ? 0 : dataOffers;
     }
 }

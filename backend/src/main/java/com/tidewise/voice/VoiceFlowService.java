@@ -51,7 +51,8 @@ public class VoiceFlowService {
     /** One-key menus, where 0 means help. */
     private static final Set<CallState> MENUS = Set.of(CallState.MAIN_MENU, CallState.BALANCE, CallState.HISTORY,
             CallState.LANGUAGE, CallState.LANGUAGE_FIRST, CallState.SEND_READBACK, CallState.SEND_HELD,
-            CallState.CASHOUT_READBACK, CallState.RECEIVE_ALERT, CallState.HELPER_ALERT);
+            CallState.CASHOUT_READBACK, CallState.RECEIVE_ALERT, CallState.HELPER_ALERT,
+            CallState.DATA_OFFER, CallState.DATA_DETAIL, CallState.DATA_SETTINGS);
     /** Alerts read out one by one; any more are summed up ("You also have 2 more payments"). */
     private static final int ALERTS_READ = 3;
 
@@ -65,6 +66,12 @@ public class VoiceFlowService {
     private final RateLimiter limiter;
     private final VoiceDialer dialer;
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(VoiceFlowService.class);
+    /**
+     * Ask the data-sharing question after her first send (docs/VOICE.md). On by default; the backend tests that
+     * script a send and expect the menu turn it off, and the consent tests turn it on.
+     */
+    @org.springframework.beans.factory.annotation.Value("${tidewise.voice.data-offer:true}")
+    boolean dataOfferEnabled = true;
     /** Free callbacks per phone per 10 minutes: nobody can make her phone ring over and over (or run up AT costs). */
     static final int FLASHES = 5;
 
@@ -166,6 +173,7 @@ public class VoiceFlowService {
                 throw new ApiException(HttpStatus.CONFLICT, "NOT_RINGING", "This call is not ringing.");
             }
             calls.stopRinging(c);
+            c.noDataOffer = true;   // a call we rang (cash-out, alert, ring-back) never asks about data sharing
             if (c.incomingReason == Call.IncomingReason.CASHOUT_APPROVAL) {
                 // The agent is waiting: go straight to the read-back, in her saved language.
                 c.lang = wallets.find(c.phone).map(WalletService.WalletView::lang).orElse("en");
@@ -241,6 +249,9 @@ public class VoiceFlowService {
             c.timeouts++;
             if (c.state == CallState.PRACTICE_OFFER || (c.state == CallState.PRACTICE && c.timeouts >= 2)) {
                 return sent(c, afterPractice(c, List.of()));   // silence skips practice; never a hang-up
+            }
+            if (c.state == CallState.DATA_OFFER && c.timeouts >= 2) {
+                return sent(c, mainMenu(c, List.of()));   // not answered: nothing is shared; it may be asked once more
             }
             if (c.repeatable == null || c.timeouts >= 3) {
                 refusePendingCashout(c); // silence is never a yes
@@ -346,8 +357,12 @@ public class VoiceFlowService {
                 case CASHOUT -> cashoutPin(c, keys);
                 case VIEW -> viewPin(c, keys);
                 case SEND -> pin(c, keys);
+                case CONSENT -> consentPin(c, keys);
             };
             case LANGUAGE -> languageKey(c, keys);
+            case DATA_OFFER -> dataOfferKey(c, keys);
+            case DATA_DETAIL -> dataDetailKey(c, keys);
+            case DATA_SETTINGS -> dataSettingsKey(c, keys);
             default -> throw new ApiException(HttpStatus.CONFLICT, "CALL_ENDED", "This call has ended.");
         };
     }
@@ -358,6 +373,7 @@ public class VoiceFlowService {
         c.lang = w.get().lang();
         if (!w.get().languageChosen()) {
             // Her first call: choose the language before anything else, then it is remembered.
+            c.noDataOffer = true;   // and no data-sharing question on a first call
             return step(c, CallState.LANGUAGE_FIRST, List.of(prompts.say("lang.first")), Step.Input.menu());
         }
         return greeted(c, w.get().firstName());
@@ -396,6 +412,7 @@ public class VoiceFlowService {
             case "3" -> step(c, CallState.LANGUAGE, List.of(prompts.say("lang.menu")), Step.Input.menu());
             case "5" -> startPractice(c);   // hidden key: practise the keypad again (said in help.main)
             case "9" -> viewAfterPin(c, CallState.HISTORY);
+            case "8" -> dataSettings(c);
             case "4" -> {
                 List<WalletService.HeldView> held = wallets.held(c.phone);
                 yield held.isEmpty() ? invalid(c) : cancelHeld(c, held.get(0).id());
@@ -526,8 +543,8 @@ public class VoiceFlowService {
             c.pinVerified = true; // the PIN was right, whatever happened to the payment
         }
         return switch (o.status()) {
-            case OK -> o.held() ? held(c, o) : mainMenu(c, List.of(prompts.say("send.done", Map.of(
-                    "amount", Prompts.amount(o.amount()), "name", c.sendToName, "balance", Prompts.amount(o.balanceAfter())))));
+            case OK -> o.held() ? held(c, o) : afterSend(c, prompts.say("send.done", Map.of(
+                    "amount", Prompts.amount(o.amount()), "name", c.sendToName, "balance", Prompts.amount(o.balanceAfter()))));
             case WRONG_PIN -> wrongPin(c, o.attemptsLeft());
             case PIN_LOCKED -> locked(c);
             case INSUFFICIENT_FUNDS -> mainMenu(c, List.of(prompts.say("send.insufficient",
@@ -708,6 +725,100 @@ public class VoiceFlowService {
                 List.of(prompts.say("pin.locked", Map.of("minutes", String.valueOf(lockMinutes)))), null, true);
     }
 
+    // ── Data-sharing consent (docs/VOICE.md "Data sharing") ────────────
+    // Off by default. Silence, #, 2, a hang-up or a wrong PIN never mean yes. A yes needs her PIN; stopping does not.
+    // TideWise works the same whatever she chooses. The prototype stores only the choice: nothing is recorded.
+
+    /** "Sent 30 cedis to Rabi." then, the first time only, the data-sharing question instead of the menu. */
+    private Step afterSend(Call c, Step.Say done) {
+        if (!dataOfferEnabled || c.noDataOffer || !wallets.shouldOfferData(c.phone)) return mainMenu(c, List.of(done));
+        c.noDataOffer = true;   // once per call at most
+        wallets.markDataOffered(c.phone);
+        return withLeadIn(step(c, CallState.DATA_OFFER, List.of(prompts.say("data.offer")), Step.Input.menu()), List.of(done));
+    }
+
+    private Step dataOfferKey(Call c, String k) {
+        return switch (k) {
+            case "1" -> dataDetail(c);
+            case "2", "#" -> dataDeclined(c);
+            default -> invalid(c);
+        };
+    }
+
+    private Step dataDetail(Call c) {
+        return step(c, CallState.DATA_DETAIL, List.of(prompts.say("data.detail"), prompts.say("data.choice")), Step.Input.menu());
+    }
+
+    private Step dataDetailKey(Call c, String k) {
+        com.tidewise.wallet.ConsentEvent.Level level = switch (k) {
+            case "1" -> com.tidewise.wallet.ConsentEvent.Level.VOICE;
+            case "2" -> com.tidewise.wallet.ConsentEvent.Level.USAGE;
+            default -> null;
+        };
+        if (level != null) {
+            c.consentChoice = level;
+            c.pinFor = Call.PinFor.CONSENT;
+            return step(c, CallState.PIN, List.of(prompts.say("pin.enter_consent")), Step.Input.pin());
+        }
+        if (k.equals("3") || k.equals("#")) return dataDeclined(c);
+        return invalid(c);
+    }
+
+    /** A no is an answer too: recorded, so she isn't asked again. */
+    private Step dataDeclined(Call c) {
+        wallets.recordConsent(c.phone, com.tidewise.wallet.ConsentEvent.Level.NONE, c.lang);
+        return mainMenu(c, List.of(prompts.say("data.declined")));
+    }
+
+    /** Only the account holder can say yes: her PIN, every time, even if she typed it earlier in the call. */
+    private Step consentPin(Call c, String pin) {
+        if (back(pin) || c.consentChoice == null) {
+            c.consentChoice = null;
+            return mainMenu(c, List.of(prompts.say("data.declined")));   // nothing saved, nothing shared
+        }
+        PinGuard.Check check = wallets.checkPin(c.phone, pin);
+        return switch (check.result()) {
+            case OK -> {
+                c.pinVerified = true;
+                com.tidewise.wallet.ConsentEvent.Level level = c.consentChoice;
+                c.consentChoice = null;
+                wallets.recordConsent(c.phone, level, c.lang);
+                yield mainMenu(c, List.of(prompts.say("data.saved", Map.of("what", sharingText(level)))));
+            }
+            case WRONG -> withLeadIn(step(c, CallState.PIN, List.of(prompts.say("pin.enter_consent")), Step.Input.pin()),
+                    List.of(prompts.say("pin.wrong", Map.of("tries", tries(check.attemptsLeft())))));
+            case LOCKED -> locked(c);
+        };
+    }
+
+    /** Main menu 8. */
+    private Step dataSettings(Call c) {
+        com.tidewise.wallet.ConsentEvent.Level level = wallets.dataConsent(c.phone);
+        List<Step.Say> say = level == com.tidewise.wallet.ConsentEvent.Level.NONE
+                ? List.of(prompts.say("data.status_off"), prompts.say("data.settings_off"))
+                : List.of(prompts.say("data.status_on", Map.of("what", sharingText(level))), prompts.say("data.settings_on"));
+        return step(c, CallState.DATA_SETTINGS, say, Step.Input.menu());
+    }
+
+    private Step dataSettingsKey(Call c, String k) {
+        boolean sharing = wallets.dataConsent(c.phone) != com.tidewise.wallet.ConsentEvent.Level.NONE;
+        return switch (k) {
+            case "1" -> {
+                if (!sharing) yield dataDetail(c);
+                // Stopping needs no PIN, like cancelling a held send: it can only make her safer
+                wallets.recordConsent(c.phone, com.tidewise.wallet.ConsentEvent.Level.NONE, c.lang);
+                yield mainMenu(c, List.of(prompts.say("data.stopped")));
+            }
+            case "#" -> mainMenu(c, List.of());
+            default -> invalid(c);
+        };
+    }
+
+    /** {what} in data.saved and data.status_on. */
+    private String sharingText(com.tidewise.wallet.ConsentEvent.Level level) {
+        return prompts.template(level == com.tidewise.wallet.ConsentEvent.Level.VOICE ? "data.what_voice" : "data.what_usage");
+    }
+
     // ── Language ───────────────────────────────────────────────────────
 
     /** English or Dagbani (FIN-B). Twi stays in the code for later but is not offered. */
@@ -806,6 +917,7 @@ public class VoiceFlowService {
             case SEND_HELD -> "help.held";
             case RECEIVE_ALERT -> "help.receive";
             case HELPER_ALERT -> "help.helper";
+            case DATA_OFFER, DATA_DETAIL, DATA_SETTINGS -> "help.data";
             default -> "help.main";
         };
     }

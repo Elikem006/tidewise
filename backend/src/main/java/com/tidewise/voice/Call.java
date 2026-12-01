@@ -47,12 +47,17 @@ final class Call {
     /** Set on a cash-out approval call. */
     Long cashoutId;
     /** What the PIN step approves. VIEW opens balance and history for the rest of the call. */
-    enum PinFor { SEND, CASHOUT, VIEW }
+    enum PinFor { SEND, CASHOUT, VIEW, CONSENT }
     PinFor pinFor = PinFor.SEND;
     /** Where a VIEW PIN leads once it is right. */
     CallState viewTarget;
     /** True once she has typed a correct PIN in this call. Balance and history need it; money needs it every time. */
     boolean pinVerified;
+
+    /** Her first call (the language was chosen in it), a call we rang, or already asked: no data-sharing question. */
+    boolean noDataOffer;
+    /** The sharing level she picked, waiting for her PIN. */
+    com.tidewise.wallet.ConsentEvent.Level consentChoice;
 
     // Send in progress
     String sendTo;

@@ -25,5 +25,11 @@ public enum CallState {
     PIN_LOCKED,
     HISTORY,
     LANGUAGE,
+    /** Asked once after her first send: may TideWise keep data to improve? Silence, 2 or # mean no. */
+    DATA_OFFER,
+    /** What is kept, then 1 both, 2 key presses only, 3 no. A yes goes to the PIN. */
+    DATA_DETAIL,
+    /** Main menu 8: what she shares now, and 1 to stop (no PIN) or to hear about sharing. */
+    DATA_SETTINGS,
     DONE
 }

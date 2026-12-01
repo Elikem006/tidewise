@@ -90,10 +90,20 @@ public class WalletService {
     private final Clock clock;
     private final ApplicationEventPublisher events;
     private final CashNotes cashNotes;
+    private final ConsentEventRepository consents;
+
+    /** The wording version she heard for the data-sharing question (docs/VOICE.md). Bump it when the prompts change. */
+    public static final String CONSENT_SCRIPT = "data-v1";
+    /** The data-sharing question is put to her at most this many times, then never again unless she asks (menu 8). */
+    static final int MAX_DATA_OFFERS = 2;
+
+    /** Her current choice, for the demo consent panel. Never a PIN, never her payments. */
+    public record ConsentView(String phone, String firstName, String level, String scriptVersion, String lang, Instant at) {}
 
     public WalletService(WalletRepository wallets, WalletTxRepository txs, PendingTransferRepository transfers,
                          AgentRepository agents, PinGuard pins, SmsService sms, SmsTemplates templates,
-                         WalletProperties props, Clock clock, ApplicationEventPublisher events, CashNotes cashNotes) {
+                         WalletProperties props, Clock clock, ApplicationEventPublisher events, CashNotes cashNotes,
+                         ConsentEventRepository consents) {
         this.wallets = wallets;
         this.txs = txs;
         this.transfers = transfers;
@@ -105,6 +115,7 @@ public class WalletService {
         this.clock = clock;
         this.events = events;
         this.cashNotes = cashNotes;
+        this.consents = consents;
     }
 
     // ── Reads ──────────────────────────────────────────────────────────
@@ -206,7 +217,54 @@ public class WalletService {
     /** Demo only: her next call is a first call again (language choice, then keypad practice). */
     @Transactional
     public void resetFirstCall(String phone) {
-        load(phone).setLanguageChosen(false);
+        Wallet w = load(phone);
+        w.setLanguageChosen(false);
+        // A fresh tester also gets a fresh data-sharing question (prototype only: real choices are never erased)
+        w.setDataOffers(0);
+        consents.deleteByPhone(w.getPhone());
+    }
+
+    // ── Data-sharing consent (docs/VOICE.md "Data sharing"): only her choice is stored ──
+
+    /** Her current choice; NONE until she says yes. */
+    @Transactional(readOnly = true)
+    public ConsentEvent.Level dataConsent(String phone) {
+        String e164 = PhoneNumbers.tryNormalize(phone);
+        if (e164 == null) return ConsentEvent.Level.NONE;
+        return consents.findFirstByPhoneOrderByIdDesc(e164).map(ConsentEvent::getLevel).orElse(ConsentEvent.Level.NONE);
+    }
+
+    /** Ask her? Only if she has never answered, and it hasn't been put to her twice already. */
+    @Transactional(readOnly = true)
+    public boolean shouldOfferData(String phone) {
+        Optional<Wallet> w = wallets.findByPhone(PhoneNumbers.normalize(phone));
+        return w.isPresent() && w.get().getDataOffers() < MAX_DATA_OFFERS && !consents.existsByPhone(w.get().getPhone());
+    }
+
+    /** The question was put to her (counted whether or not she answers). */
+    @Transactional
+    public void markDataOffered(String phone) {
+        Wallet w = load(phone);
+        w.setDataOffers(w.getDataOffers() + 1);
+    }
+
+    /** Appends her choice. The voice flow only calls this for a yes after her PIN, or for a no or a stop. */
+    @Transactional
+    public void recordConsent(String phone, ConsentEvent.Level level, String lang) {
+        Wallet w = load(phone);
+        consents.save(new ConsentEvent(w.getPhone(), level, CONSENT_SCRIPT, lang == null ? "en" : lang, "voice", clock.instant()));
+    }
+
+    /** Demo: the latest choice of every wallet that has made one. */
+    @Transactional(readOnly = true)
+    public List<ConsentView> consents() {
+        java.util.Map<String, ConsentEvent> latest = new java.util.LinkedHashMap<>();
+        for (ConsentEvent e : consents.findAllByOrderByIdAsc()) latest.put(e.getPhone(), e);
+        List<ConsentView> out = new java.util.ArrayList<>();
+        latest.values().forEach(e -> out.add(new ConsentView(PhoneNumbers.toLocal(e.getPhone()),
+                wallets.findByPhone(e.getPhone()).map(w -> Names.first(w.getName())).orElse(""),
+                e.getLevel().name(), e.getScriptVersion(), e.getLang(), e.getCreatedAt())));
+        return out;
     }
 
     @Transactional

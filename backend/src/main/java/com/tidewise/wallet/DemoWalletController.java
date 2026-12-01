@@ -36,6 +36,13 @@ public class DemoWalletController {
         return wallets.all();
     }
 
+    /** The consent panel: each wallet's latest data-sharing choice (only the choice is ever stored). */
+    @GetMapping("/api/demo/consents")
+    public List<WalletService.ConsentView> consents() {
+        requireDemo();
+        return wallets.consents();
+    }
+
     @GetMapping("/api/demo/agents")
     public List<WalletService.AgentView> agents() {
         requireDemo();

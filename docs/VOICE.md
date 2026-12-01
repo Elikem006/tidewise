@@ -88,8 +88,8 @@ silence clears it, so `#` twice still goes back.
 | `LANGUAGE_FIRST` | `lang.first` | menu | 1 English, 2 Dagbani → `PRACTICE_OFFER` |
 | `PRACTICE_OFFER` | `practice.offer` | menu, 15 s | any key → `PRACTICE`; silence → main menu |
 | `PRACTICE` | `practice.intro`, then one of `practice.5` `.2` `.1` `.0` `.star` `.hash` | menu | the lesson's key → `practice.good`, next lesson; wrong → `practice.wrong`; 3 wrong → `practice.later`, next lesson; after the last → `practice.good`, `practice.done`, welcome, main menu. 1st silence repeats, 2nd skips to the menu |
-| `MAIN_MENU` | `main.welcome`, `main.keys`, [`main.news`], `main.menu`, [`main.cancel_held`] | menu | 1 balance, 2 send, 3 language, 9 last transactions, 5 practise the keypad again (not announced in the menu; said in `help.main`), [4 cancel the waiting send], # menu again. Before her PIN, `main.news` says only THAT there is news; who sent how much comes after the PIN |
-| `PIN` | `pin.enter` (send, cash-out) or `pin.enter_view` (balance, history) | PIN | 4 digits; wrong → `pin.wrong` + the PIN prompt; # alone cancels |
+| `MAIN_MENU` | `main.welcome`, `main.keys`, [`main.news`], `main.menu`, [`main.cancel_held`] | menu | 1 balance, 2 send, 3 language, 9 last transactions, 5 practise the keypad again (not announced in the menu; said in `help.main`), 8 data sharing (not read out either; said in `data.saved` and `data.declined`), [4 cancel the waiting send], # menu again. Before her PIN, `main.news` says only THAT there is news; who sent how much comes after the PIN |
+| `PIN` | `pin.enter` (send, cash-out), `pin.enter_view` (balance, history) or `pin.enter_consent` (a yes to data sharing) | PIN | 4 digits; wrong → `pin.wrong` + the PIN prompt; # alone cancels |
 | `PIN_LOCKED` | `pin.locked` | none, `end` | |
 | `BALANCE` | [`receive.missed` ×≤3, `receive.more`, right after the PIN], [`balance.held` …], `balance.say` | menu | 9 last transactions, # main menu |
 | `HISTORY` | `history.say` with `history.item.*` inside, or `history.none` | menu | 9 again, # main menu |
@@ -266,6 +266,55 @@ Reset: stop the server and delete `backend/data/`; the seed comes back on the ne
 `tidewise.wallet.daily-limit=500`, `alert-threshold=200` (SMS to the trusted contact), `pin-max-failures=3`,
 `pin-lock=15m`, `cooling-off-threshold=200`, `cooling-off=2m`, `cash-notes=200,100,50,20,10,5,2,1`, `cash-coins=1`,
 `demo-pin=1234`. Offline by default: H2, `SMS_MODE=log`, `MOMO_MODE=simulated`.
+
+## Data sharing (built, `[CONTRACT]`)
+Asks her, in her own language, whether TideWise may keep data to improve the service. Rules:
+- **Off by default.** Silence, `#`, a hang-up, 2, 3 or a wrong PIN always mean no. TideWise works the same whatever she chooses.
+- **When it's asked:** right after a `send.done` (instead of the main menu), only if she has never answered, at most twice in all,
+  and at most once per call. Never on a first call, never on a call we rang (cash-out, money received, helper alert, ring-back),
+  never after a held send. `VOICE_DATA_OFFER=false` turns the question off (main menu 8 still works).
+- **A yes needs her PIN** (`pin.enter_consent`), even if she typed it earlier in the call, so only the account holder can agree.
+  **Stopping needs no PIN** (main menu 8, then 1), like cancelling a held send.
+- **Two levels:** `USAGE` (which keys she presses, timings, where she hangs up; no audio) and `VOICE` (usage plus, later,
+  practice recordings of made-up words and amounts). Real payments, names, amounts and the PIN are never in the shared data.
+- **Every answer is a `ConsentEvent`**: phone, level (`NONE`, `USAGE`, `VOICE`), `scriptVersion` (now `data-v1`), `lang`,
+  `channel` (`voice`), time. Append-only; the latest event is her choice. A no is recorded too, so she isn't asked again.
+  Stopping marks her data for deletion and keeps it out of any future training.
+- **Prototype:** only the choice is stored. Nothing is recorded and no key presses are kept, whatever she chose.
+- The `#` right after her auto-sent PIN is ignored once (the usual "then press hash"), so on `DATA_OFFER` a no by `#` is a second `#`.
+
+| State | Say | Input | Keys |
+|---|---|---|---|
+| `DATA_OFFER` | `send.done` (lead-in), `data.offer` | menu, 15 s | 1 → `DATA_DETAIL`; 2 or # → `data.declined` + main menu; 0 help (`help.data`); silence ×1 repeats, ×2 → main menu (not answered; it may be asked once more on a later call) |
+| `DATA_DETAIL` | `data.detail`, `data.choice` | menu | 1 `VOICE` or 2 `USAGE` → `PIN` (`pin.enter_consent`) → `data.saved` + main menu; 3 or # → `data.declined` + main menu. # alone at that PIN saves nothing → `data.declined` |
+| `DATA_SETTINGS` (main menu 8) | `data.status_on` + `data.settings_on`, or `data.status_off` + `data.settings_off` | menu | when on: 1 → `data.stopped` + main menu (no PIN); when off: 1 → `DATA_DETAIL`; # main menu |
+
+Main menu 8 isn't read out in `main.menu`, to keep it short. It's announced in `data.saved` and `data.declined`.
+
+| Key | English |
+|---|---|
+| `data.offer` | Would you like to help TideWise learn Dagbani and work better? Press 1 to hear more, or 2 for no. |
+| `data.detail` | We would keep which keys you press, and later practice words you record. Never your PIN or payments. |
+| `data.choice` | Press 1 to share both, 2 for key presses only, or 3 for no. TideWise works the same either way. |
+| `pin.enter_consent` | To save your choice, enter your 4-digit PIN on your keypad. |
+| `data.saved` | Saved, you are sharing {what}. To stop at any time, press 8 on the main menu. |
+| `data.declined` | No problem, nothing is shared. If you change your mind, press 8 on the main menu. |
+| `data.status_on` | You are sharing {what}. |
+| `data.settings_on` | Press 1 to stop and delete what you shared, or hash for the main menu. |
+| `data.status_off` | You are not sharing anything. |
+| `data.settings_off` | Press 1 to hear about sharing, or hash for the main menu. |
+| `data.stopped` | Stopped, nothing more is shared. What you shared will be deleted and never used. |
+| `data.what_voice` | key presses and practice recordings (fills `{what}` for `VOICE`) |
+| `data.what_usage` | key presses only (fills `{what}` for `USAGE`) |
+| `help.data` | Sharing is always your choice, and TideWise works the same either way. Press star to hear this again. |
+
+The English is shorter than first proposed: every prompt is at most two short sentences and 110 characters (the backend's rule).
+
+| Method | Path | Returns | Who |
+|---|---|---|---|
+| GET | `/api/demo/consents` | `[{phone, firstName, level, scriptVersion, lang, at}]`, the latest per wallet (demo only) | demo consent panel |
+
+`POST /api/demo/wallets/{phone}/first-call` also resets her consent question (prototype only: her choices are cleared so a new tester is asked).
 
 ## Still open (settle before freezing)
 1. **Twi:** in the code but not offered (the brief asks for English and Dagbani). Keep it out of the menu?

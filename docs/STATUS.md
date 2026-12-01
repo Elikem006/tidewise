@@ -1,6 +1,6 @@
 # Status
 
-Update this in every PR. Keep it short. Last updated: Tue 1 Dec, 11:15.
+Update this in every PR. Keep it short. Last updated: Tue 1 Dec, evening (data-sharing consent built).
 
 ## Deadlines
 - **Tue 1 Dec midday:** core flow works end to end; blindfolded test.
@@ -22,6 +22,8 @@ Update this in every PR. Keep it short. Last updated: Tue 1 Dec, 11:15.
 | — | Review fixes (PIN lock under parallel guesses, privacy before the PIN, …) | Built (#15) |
 | — | Africa's Talking voice adapter (real phone line; not tried live) | Built (#16) |
 | — | USSD error safety | Built (#13, independent) |
+| — | Demo `clear`; safety alert beats a money ring; practice offer 15 s | Merged (#19, #20) |
+| — | Data-sharing consent: asked once after her first send, a yes needs her PIN, menu 8 stops it, only the choice is stored | Built, `[CONTRACT]` PR open (`docs/VOICE.md` "Data sharing") |
 
 **Merge order:** #2 → #3 → … → #12 → #14 → #15 → #16 (each one's base moves to `main` as the one below merges).
 #13 goes into `main` any time. Fastest review: one pass over the compare view `main...backend/at-voice`.
@@ -37,12 +39,23 @@ Update this in every PR. Keep it short. Last updated: Tue 1 Dec, 11:15.
 
 **Afternoon:** fix only what the blindfolded test finds. **Evening:** feature freeze, then a full five-minute rehearsal.
 
+## Roadmap (pitch only, don't build)
+- **Duress PIN:** a second PIN that blocks money moving and quietly alerts her trusted contact.
+- **Accessible-agent badge** and a voice agent locator (Rahinatu's agent training plan).
+- **Spoken commands in Dagbani and Twi**, trained first on open data (Common Voice Dagbani, UGSpeechData, Financial Inclusion Speech Dataset) and then on donated clips, only from users who chose `VOICE` sharing.
+- **Fraud checks** on transaction patterns (new receiver, large amount, odd hour). No audio needed.
+- **Menu drop-off stats:** where callers hang up or keep pressing star, only from users who chose sharing.
+- **DPC registration** under the Data Protection Act 2012 (Act 843) before any real user data.
+
 ## Done
 - Susu build (parked): collector app, SMS receipts, USSD, score, lender page, disputes. Its backend, PIN hashing, rate limits, SMS outbox and demo console are reused.
 
 ## Requests (one lane asking another)
 - Backend → voice: record every key in `docs/VOICE.md` ("Prompt keys and English text"); `lang.first` needs both languages.
 - Backend → voice: the agent screen should show `notes` from the cash-out response.
+- Backend → voice (Joey): OK the `[CONTRACT]` "Data sharing" section; optionally a small consent panel that reads `GET /api/demo/consents`. The 14 `data.*` keys have built-in English, so the page works as it is.
+- Backend → business (Rahinatu): check the `data.*` wording with a native speaker; Dagbani recordings of them (never machine-translated or text-to-speech; English until a recording exists).
+- Backend → testing (Paa Akwasi): silence never means yes; a yes needs her PIN; a wrong PIN saves nothing; menu 8 then 1 stops without a PIN; never asked on a first call or a call we rang.
 
 - Voice → backend (done on `backend/elikem-fallback`, for Elikem to review): press 5 on the main menu to practise the keypad again; `practice.later` no longer promises it. The talk page button stays for demo resets.
 
@@ -50,4 +63,5 @@ Update this in every PR. Keep it short. Last updated: Tue 1 Dec, 11:15.
 - Twi: in the code, not offered (the brief asks for English and Dagbani). Keep it out of the menu?
 - 1 cedi spoken as a coin, 2 cedis as a note: OK?
 - Real Africa's Talking number on stage, or browser phone only? Default: browser phone only.
+- Data-sharing question on stage? It comes after a send, which isn't in the stage script. `VOICE_DATA_OFFER=false` turns it off.
 - Known and left until after the freeze: anyone can look up a cash-out by its id (`GET /api/agent/cashouts/{id}`).

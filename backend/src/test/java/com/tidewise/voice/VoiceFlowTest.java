@@ -373,7 +373,7 @@ class VoiceFlowTest {
     void threeWrongKeysInARowAddTheHelpButNeverHangUp() throws Exception {
         JsonNode s = call(HERO_PHONE);
         assertThat(keys(press(s, "7"))).containsExactly("common.invalid", "main.menu");
-        assertThat(keys(press(s, "8"))).containsExactly("common.invalid", "main.menu");
+        assertThat(keys(press(s, "5"))).containsExactly("common.invalid", "main.menu");   // (8 is data sharing)
         JsonNode third = press(s, "6");
         assertThat(keys(third)).containsExactly("common.invalid", "help.main", "main.menu");
         assertThat(third.get("end").asBoolean()).isFalse();
