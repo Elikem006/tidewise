@@ -3,6 +3,8 @@ package com.tidewise.voice;
 import com.tidewise.common.Money;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
@@ -20,6 +22,10 @@ import java.util.regex.Pattern;
  * The voice lane owns the wording in {@code voice/prompts_en.properties}. Any key found there wins; the
  * defaults below only keep the call working until that file has every key. Dagbani and Twi are never
  * generated here: they are native-speaker recordings the phone plays by key, falling back to this English text.
+ *
+ * The file is checked when it is read ({@link #problems}): an unknown key, or a {placeholder} the backend doesn't
+ * fill, would break a call, so that line is skipped with a warning. Prompts over the length rule are only warned
+ * about here; {@code PromptsFileTest} fails on them.
  */
 @Component
 public class Prompts {
@@ -27,6 +33,9 @@ public class Prompts {
     private static final Logger log = LoggerFactory.getLogger(Prompts.class);
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-zA-Z]+)}");
     static final String FILE = "voice/prompts_en.properties";
+    /** AGENTS.md: "no prompt longer than about two short sentences". */
+    static final int MAX_SENTENCES = 2;
+    static final int MAX_CHARS = 110;
 
     /** Backend fallback wording. Each prompt is at most two short sentences (AGENTS.md). */
     static final Map<String, String> DEFAULTS = Map.ofEntries(
@@ -122,8 +131,14 @@ public class Prompts {
     /** A cash-out note breakdown: spoken as text, and carried as a list for recordings. */
     public record Notes(List<com.tidewise.wallet.CashNotes.NoteCount> notes, String spoken) {}
 
-    public Prompts() {
-        this(loadFile());
+    /**
+     * @param file classpath file with the voice lane's wording (setting {@code tidewise.voice.prompts-file});
+     *             empty means built-in English only. The test profile sets it empty, so backend tests check the
+     *             backend's own wording and never depend on the voice lane's.
+     */
+    @Autowired
+    public Prompts(@Value("${tidewise.voice.prompts-file:" + FILE + "}") String file) {
+        this(usable(loadFile(file)));
     }
 
     /** For tests: overrides as if read from the prompts file. */
@@ -182,22 +197,91 @@ public class Prompts {
         return say(key, Map.of());
     }
 
-    private static Map<String, String> loadFile() {
-        ClassPathResource r = new ClassPathResource(FILE);
+    // ── The voice lane's file ──────────────────────────────────────────
+
+    /** Reads a prompts file from the classpath; empty if it isn't there (or {@code file} is blank). */
+    static Map<String, String> loadFile(String file) {
+        if (file == null || file.isBlank()) return Map.of();
+        ClassPathResource r = new ClassPathResource(file);
         if (!r.exists()) {
-            log.info("Voice prompts: {} not found yet, using built-in English", FILE);
+            log.info("Voice prompts: {} not found yet, using built-in English", file);
             return Map.of();
         }
         Properties p = new Properties();
         try (var in = new InputStreamReader(r.getInputStream(), StandardCharsets.UTF_8)) {
             p.load(in);
         } catch (IOException e) {
-            log.warn("Voice prompts: could not read {}, using built-in English", FILE);
+            log.warn("Voice prompts: could not read {}, using built-in English", file);
             return Map.of();
         }
         Map<String, String> m = new HashMap<>();
         p.forEach((k, v) -> m.put(k.toString().trim(), v.toString().trim()));
-        log.info("Voice prompts: {} keys from {}", m.size(), FILE);
+        log.info("Voice prompts: {} keys from {}", m.size(), file);
         return m;
+    }
+
+    /** Keeps the lines that can't break a call; warns about every problem. */
+    private static Map<String, String> usable(Map<String, String> overrides) {
+        Map<String, String> ok = new HashMap<>();
+        overrides.forEach((key, text) -> {
+            List<String> breaking = breaking(key, text);
+            if (breaking.isEmpty()) ok.put(key, text);
+            breaking.forEach(p -> log.warn("Voice prompts: {} (line skipped, built-in English used)", p));
+        });
+        problems(ok).forEach(p -> log.warn("Voice prompts: {}", p));
+        return ok;
+    }
+
+    /**
+     * Everything wrong with the voice lane's wording, as plain sentences: unknown keys, {placeholders} that don't
+     * match the backend's, and prompts over the length rule. Empty means the file is fine.
+     */
+    static List<String> problems(Map<String, String> overrides) {
+        List<String> out = new ArrayList<>();
+        new TreeMap<>(overrides).forEach((key, text) -> {
+            out.addAll(breaking(key, text));
+            if (!DEFAULTS.containsKey(key)) return;
+            Set<String> missing = new TreeSet<>(placeholders(DEFAULTS.get(key)));
+            missing.removeAll(placeholders(text));
+            if (!missing.isEmpty()) out.add(key + ": leaves out " + braces(missing) + ", so she would not hear it");
+            if (!key.equals("history.say")) {   // its {items} are filled in: the frame is what counts
+                int sentences = sentences(text);
+                if (sentences > MAX_SENTENCES) out.add(key + ": " + sentences + " sentences, at most " + MAX_SENTENCES);
+                if (text.length() > MAX_CHARS) out.add(key + ": " + text.length() + " characters, at most " + MAX_CHARS);
+            }
+        });
+        return out;
+    }
+
+    /** Problems that would break a call: an unknown key, or a placeholder the backend never fills. */
+    private static List<String> breaking(String key, String text) {
+        if (!DEFAULTS.containsKey(key)) return List.of(key + ": not a prompt key (typo?)");
+        Set<String> extra = new TreeSet<>(placeholders(text));
+        extra.removeAll(placeholders(DEFAULTS.get(key)));
+        return extra.isEmpty() ? List.of() : List.of(key + ": the backend does not fill " + braces(extra));
+    }
+
+    static Set<String> placeholders(String text) {
+        Set<String> s = new TreeSet<>();
+        Matcher m = PLACEHOLDER.matcher(text);
+        while (m.find()) s.add(m.group(1));
+        return s;
+    }
+
+    /**
+     * Sentences, as a listener hears them. A one- or two-word sentence ("Good.", "Cancelled.", "Goodbye.")
+     * doesn't count against the rule: it's short by any measure.
+     */
+    static int sentences(String text) {
+        int n = 0;
+        for (String s : text.split("(?<=[.?!])\\s+")) {
+            if (s.isBlank()) continue;
+            if (s.trim().split("\\s+").length > 2) n++;
+        }
+        return n;
+    }
+
+    private static String braces(Set<String> names) {
+        return String.join(", ", names.stream().map(n -> "{" + n + "}").toList());
     }
 }

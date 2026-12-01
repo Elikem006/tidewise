@@ -65,6 +65,18 @@ public class DemoWalletController {
         return Map.of("status", o.status().name(), "held", o.held(), "simulated", true);
     }
 
+    /**
+     * Her next call is a first call again: language choice, then keypad practice. For the blindfolded test, so each
+     * tester can start fresh without deleting the database. Her money and history are untouched.
+     */
+    @PostMapping("/api/demo/wallets/{phone}/first-call")
+    public Map<String, Object> firstCall(@PathVariable String phone) {
+        requireDemo();
+        wallets.find(phone).orElseThrow(() -> ApiException.notFound("No TideWise wallet for this number."));
+        wallets.resetFirstCall(phone);
+        return Map.of("ok", true);
+    }
+
     /** Releases her held sends now, so the stage doesn't wait out the cooling-off time. */
     @PostMapping("/api/demo/wallets/{phone}/release-held")
     public Map<String, Object> releaseHeld(@PathVariable String phone) {
