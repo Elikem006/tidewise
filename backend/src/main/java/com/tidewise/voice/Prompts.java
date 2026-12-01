@@ -1,0 +1,131 @@
+package com.tidewise.voice;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * English prompt texts by key, with {placeholders} the backend fills in.
+ *
+ * The voice lane owns the wording in {@code voice/prompts_en.properties}. Any key found there wins; the
+ * defaults below only keep the call working until that file has every key. Dagbani and Twi are never
+ * generated here: they are native-speaker recordings the phone plays by key, falling back to this English text.
+ */
+@Component
+public class Prompts {
+
+    private static final Logger log = LoggerFactory.getLogger(Prompts.class);
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-zA-Z]+)}");
+    static final String FILE = "voice/prompts_en.properties";
+
+    /** Backend fallback wording. Each prompt is at most two short sentences (AGENTS.md). */
+    static final Map<String, String> DEFAULTS = Map.ofEntries(
+            Map.entry("main.welcome", "Welcome to TideWise, {name}."),
+            Map.entry("main.menu", "Press 1 for your balance, 2 to send money, 3 for your last transactions, or 4 to change language."),
+            Map.entry("main.not_registered", "This number has no TideWise wallet yet. Goodbye."),
+            Map.entry("main.goodbye", "Thank you for using TideWise. Goodbye."),
+            Map.entry("balance.say", "Your balance is {balance}. Press 0 for the main menu, or 9 to hear it again."),
+            Map.entry("send.enter_number", "Enter the 10-digit number to send to, then press hash."),
+            Map.entry("send.unknown_number", "That number has no TideWise wallet. Enter the number again, then press hash."),
+            Map.entry("send.self", "You cannot send money to your own number. Enter another number, then press hash."),
+            Map.entry("send.enter_amount", "Enter the amount in cedis, then press hash."),
+            Map.entry("send.readback", "You are sending {amount} to {name} at {place}. Press 1 to approve, or 2 to cancel."),
+            Map.entry("send.cancelled", "Cancelled. No money was sent."),
+            Map.entry("send.done", "Sent {amount} to {name}. Your balance is {balance}."),
+            Map.entry("send.insufficient", "You do not have enough money for this. Your balance is {balance}."),
+            Map.entry("pin.enter", "Enter your 4-digit PIN on your keypad."),
+            Map.entry("pin.wrong", "That PIN is not right, you have {tries} left. Enter your PIN again."),
+            Map.entry("pin.locked", "Too many wrong PINs, so payments are locked for {minutes} minutes. Goodbye."),
+            Map.entry("limit.daily", "This is over your daily limit. You can send {remaining} more today."),
+            Map.entry("history.say", "Your last transactions. {items} Press 0 for the main menu, or 9 to hear them again."),
+            Map.entry("history.none", "You have no transactions yet. Press 0 for the main menu."),
+            Map.entry("history.item.SEND_OUT", "{amount} sent to {name}."),
+            Map.entry("history.item.SEND_IN", "{amount} received from {name}."),
+            Map.entry("history.item.CASHOUT", "{amount} cash out with {name}."),
+            Map.entry("history.item.DEPOSIT", "{amount} added to your wallet."),
+            Map.entry("lang.menu", "Press 1 for English, 2 for Dagbani, or 3 for Twi."),
+            Map.entry("lang.set", "Language changed."),
+            Map.entry("common.invalid", "Sorry, that key is not on the menu."),
+            Map.entry("common.timeout_goodbye", "We did not hear anything. Goodbye."),
+            Map.entry("common.error", "Sorry, something went wrong. Please try again later.")
+    );
+
+    private final Map<String, String> texts;
+
+    public Prompts() {
+        this(loadFile());
+    }
+
+    /** For tests: overrides as if read from the prompts file. */
+    Prompts(Map<String, String> overrides) {
+        Map<String, String> m = new HashMap<>(DEFAULTS);
+        m.putAll(overrides);
+        this.texts = Map.copyOf(m);
+    }
+
+    public Set<String> keys() {
+        return texts.keySet();
+    }
+
+    /** The raw template, e.g. "Your balance is {balance}. ..." */
+    public String template(String key) {
+        String t = texts.get(key);
+        if (t == null) throw new IllegalArgumentException("No prompt for key " + key);
+        return t;
+    }
+
+    /** Fills the placeholders and, when there are any, adds the recording parts. */
+    public Step.Say say(String key, Map<String, String> values) {
+        String template = template(key);
+        Matcher m = PLACEHOLDER.matcher(template);
+        StringBuilder text = new StringBuilder();
+        List<Step.Part> parts = new ArrayList<>();
+        int last = 0;
+        int piece = 1;
+        while (m.find()) {
+            String before = template.substring(last, m.start());
+            if (!before.isBlank()) parts.add(new Step.Part(key + "." + piece++, before.trim()));
+            String v = values.get(m.group(1));
+            if (v == null) throw new IllegalArgumentException("Missing value {" + m.group(1) + "} for prompt " + key);
+            parts.add(new Step.Part(null, v));
+            text.append(before).append(v);
+            last = m.end();
+        }
+        String rest = template.substring(last);
+        text.append(rest);
+        if (parts.isEmpty()) return new Step.Say(key, text.toString(), null);
+        if (!rest.isBlank()) parts.add(new Step.Part(key + "." + piece, rest.trim()));
+        return new Step.Say(key, text.toString(), List.copyOf(parts));
+    }
+
+    public Step.Say say(String key) {
+        return say(key, Map.of());
+    }
+
+    private static Map<String, String> loadFile() {
+        ClassPathResource r = new ClassPathResource(FILE);
+        if (!r.exists()) {
+            log.info("Voice prompts: {} not found yet, using built-in English", FILE);
+            return Map.of();
+        }
+        Properties p = new Properties();
+        try (var in = new InputStreamReader(r.getInputStream(), StandardCharsets.UTF_8)) {
+            p.load(in);
+        } catch (IOException e) {
+            log.warn("Voice prompts: could not read {}, using built-in English", FILE);
+            return Map.of();
+        }
+        Map<String, String> m = new HashMap<>();
+        p.forEach((k, v) -> m.put(k.toString().trim(), v.toString().trim()));
+        log.info("Voice prompts: {} keys from {}", m.size(), FILE);
+        return m;
+    }
+}

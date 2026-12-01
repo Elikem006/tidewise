@@ -27,6 +27,7 @@ public class SecurityConfig {
             "/api/momo/callback/**", // MTN calls this; no JWT
             "/api/lender/**",       // consent is the 6-digit share code, rate-limited
             "/api/demo/**",         // DemoController refuses unless tidewise.demo.enabled=true
+            "/api/voice/**",        // TideWise Voice: caller identified by her number; money always needs her PIN
             "/", "/*.html", "/assets/**", "/favicon.ico", "/error"
     };
 
