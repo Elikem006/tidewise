@@ -1,0 +1,60 @@
+package com.tidewise.wallet;
+
+import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+
+/**
+ * One line in a wallet's ledger. Rows are only ever added, never changed: a send writes a SEND_OUT on the
+ * sender's wallet and a SEND_IN on the receiver's, a cash-out writes one CASHOUT.
+ */
+@Entity
+@Table(name = "wallet_txs", indexes = {
+        @Index(name = "idx_wallet_txs_wallet", columnList = "wallet_id, created_at")
+})
+@Getter
+@Setter
+public class WalletTx {
+
+    public enum Type {
+        /** Sample opening balance (prototype only). */
+        DEPOSIT,
+        SEND_OUT,
+        SEND_IN,
+        CASHOUT
+    }
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(optional = false, fetch = FetchType.LAZY)
+    @JoinColumn(name = "wallet_id")
+    private Wallet wallet;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private Type type;
+
+    /** Always positive; the type says which way it went. */
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal amount;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal balanceAfter;
+
+    /** Who was on the other side, as she would hear it: "Rabi" or "Kofi at Aboabo Market". */
+    private String counterpartyName;
+    private String counterpartyPhone;
+    private Long agentId;
+
+    /** Short code read off the SMS receipt, e.g. TW7K3P9. Both sides of a send share one code. */
+    @Column(nullable = false, length = 12)
+    private String receipt;
+
+    @Column(name = "created_at", nullable = false)
+    private Instant createdAt;
+}

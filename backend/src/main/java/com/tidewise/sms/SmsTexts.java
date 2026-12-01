@@ -29,16 +29,27 @@ final class SmsTexts {
             Map.entry("sharing_stopped.many", "TideWise: Sharing stopped. {count} share codes are no longer valid. No lender can see your record now."),
             Map.entry("nudge", "TideWise: {name}, we have not seen your susu payment today. Pay your collector {collector} to keep your savings and score growing. Check: {ussd}"),
             Map.entry("pin_set","TideWise: Your PIN is set. Never tell anyone your PIN, not even your collector."),
-            Map.entry("dispute_opened", "TideWise: {name} reported a problem with receipt {ref} ({amount}, {date}): {reason}. Ref {id}. Open the app to resolve it.")
+            Map.entry("dispute_opened", "TideWise: {name} reported a problem with receipt {ref} ({amount}, {date}): {reason}. Ref {id}. Open the app to resolve it."),
+            // TideWise Voice wallet (prototype). Never put a PIN in any of these.
+            Map.entry("wallet_sent", "TideWise: You sent {amount} to {to} on {when}. Balance {balance}. Ref {ref}. Never share your PIN."),
+            Map.entry("wallet_received", "TideWise: You received {amount} from {from} on {when}. Balance {balance}. Ref {ref}."),
+            Map.entry("wallet_cashout", "TideWise: You withdrew {amount} cash at {agent} on {when}. Balance {balance}. Ref {ref}. Never share your PIN."),
+            Map.entry("wallet_alert.send", "TideWise alert: {name} sent {amount} to {to} on {when}. Not expected? Call {name}. TideWise never shares her PIN."),
+            Map.entry("wallet_alert.cashout", "TideWise alert: {name} withdrew {amount} cash at {agent} on {when}. Not expected? Call {name}. TideWise never shares her PIN.")
     );
 
     // TODO(translation): Dagbani (DAG) needs a native speaker's translation. These are the English texts on purpose:
     // do NOT machine-translate. Replace each value with a reviewed Dagbani text, keeping the {placeholders}.
     static final Map<String, String> DAG = Map.copyOf(EN);
 
+    // TODO(translation): Twi (TWI) needs a native speaker's translation too, same rule as Dagbani:
+    // do NOT machine-translate. These are the English texts until a reviewed Twi text replaces each value.
+    static final Map<String, String> TWI = Map.copyOf(EN);
+
     static final Map<Language, Map<String, String>> BY_LANGUAGE = Map.of(
             Language.EN, EN,
-            Language.DAG, DAG
+            Language.DAG, DAG,
+            Language.TWI, TWI
     );
 
     /** The text for this key in her language, falling back to English. */
