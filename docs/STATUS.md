@@ -44,6 +44,8 @@ Update this in every PR. Keep it short. Last updated: Tue 1 Dec, 11:15.
 - Backend → voice: record every key in `docs/VOICE.md` ("Prompt keys and English text"); `lang.first` needs both languages.
 - Backend → voice: the agent screen should show `notes` from the cash-out response.
 
+- Voice → backend: keypad practice cannot be repeated, and `practice.later` used to promise "We can practise again later". Voice reworded the line (prompts file). Please add a real way back in: help (`0`) or a main-menu option that restarts practice, and tell us the key. Until then the talk page has a demo-only "Practise the keypad again" button that resets her to a first call.
+
 ## Open questions
 - Twi: in the code, not offered (the brief asks for English and Dagbani). Keep it out of the menu?
 - 1 cedi spoken as a coin, 2 cedis as a note: OK?

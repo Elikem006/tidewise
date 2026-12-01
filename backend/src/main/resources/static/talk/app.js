@@ -98,6 +98,8 @@ function render() {
   document.querySelector('.phone').classList.toggle('ringing', view.call === 'ringing');
   $('entry').textContent = view.entry;
   $('dial').disabled = busy;
+  $('practise').hidden = !Backend.canPractice;
+  $('practise').disabled = busy;
   $('dots').textContent = view.expect === 'pin' ? '●'.repeat(view.pinCount) + '○'.repeat(4 - view.pinCount) : '';
   $('answer').disabled = view.call !== 'ringing';
   $('hangup').disabled = !busy;
@@ -168,6 +170,7 @@ $('agentForm').onsubmit = e => {
   document.activeElement.blur();   // so keyboard keys go to the phone
 };
 $('dial').onclick = () => { send({ type: 'dial' }); $('dial').blur(); };
+$('practise').onclick = () => { send({ type: 'practice' }); $('practise').blur(); };
 $('answer').onclick = () => { stopRing(); send({ type: 'answer' }); };
 $('hangup').onclick = () => { stopSpeech(); stopRing(); send({ type: 'hangup' }); };
 $('reset').onclick = () => {

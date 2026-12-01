@@ -71,6 +71,13 @@
           if (step || ringing) return view();
           status = 'ready';
           return take(await http('/api/voice/calls', { phone: PHONE }));
+        case 'practice': {
+          // Demo only: make her a first-time caller again, then dial.
+          if (step || ringing) return view();
+          await http(`/api/demo/wallets/${PHONE}/first-call`, {});
+          status = 'ready';
+          return take(await http('/api/voice/calls', { phone: PHONE }));
+        }
         case 'answer':
           return ringing ? take(await http(`/api/voice/calls/${callId}/answer`, {})) : view();
         case 'key': return key(e.key);
@@ -99,6 +106,8 @@
         default: return view();
       }
     }
+
+    api.canPractice = true;
 
     api.send = async e => {
       epoch++;
