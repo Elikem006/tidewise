@@ -181,15 +181,13 @@ class AtVoiceTest {
 
     @Test
     void recordedPiecesPlayAroundTheSpokenValues() {
-        Step.Say notes = new Step.Say("cashout.notes", "You will get one 50-cedi note.", List.of(
-                new Step.Part("cashout.notes.1", "You will get"),
-                new Step.Part(null, "one 50-cedi note", null, List.of(new CashNotes.NoteCount(50, 1))),
-                new Step.Part("cashout.notes.2", ".")));
+        // Exactly what the backend sends for cash-out notes: one recorded piece, then the value (no piece for the ".")
+        Step.Say notes = new Prompts(Map.of()).say("cashout.notes",
+                Map.of("notes", new Prompts.Notes(List.of(new CashNotes.NoteCount(50, 1)), "one 50-cedi note")));
         Step s = new Step("c_x", "CASHOUT_READBACK", "dag", List.of(notes), null, true, 1);
         assertThat(xml.render(s, "https://tw.example")).isEqualTo("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response>"
                 + "<Play url=\"https://tw.example/voice/dag/cashout.notes.1.mp3\"/>"
-                + "<Say playBeep=\"false\">one 50-cedi note</Say>"
-                + "<Play url=\"https://tw.example/voice/dag/cashout.notes.2.mp3\"/></Response>");
+                + "<Say playBeep=\"false\">one 50-cedi note</Say></Response>");
         // English has no recording of those pieces: the whole sentence is spoken
         Step en = new Step("c_x", "CASHOUT_READBACK", "en", List.of(notes), null, true, 1);
         assertThat(xml.render(en, "https://tw.example")).contains("<Say playBeep=\"false\">You will get one 50-cedi note.</Say>");

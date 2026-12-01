@@ -177,7 +177,7 @@ public class Prompts {
         int piece = 1;
         while (m.find()) {
             String before = template.substring(last, m.start());
-            if (!before.isBlank()) parts.add(new Step.Part(key + "." + piece++, before.trim()));
+            if (recordable(before)) parts.add(new Step.Part(key + "." + piece++, before.trim()));
             Object raw = values.get(m.group(1));
             if (raw == null) throw new IllegalArgumentException("Missing value {" + m.group(1) + "} for prompt " + key);
             String v;
@@ -197,8 +197,17 @@ public class Prompts {
         String rest = template.substring(last);
         text.append(rest);
         if (parts.isEmpty()) return new Step.Say(key, text.toString(), null);
-        if (!rest.isBlank()) parts.add(new Step.Part(key + "." + piece, rest.trim()));
+        if (recordable(rest)) parts.add(new Step.Part(key + "." + piece, rest.trim()));
         return new Step.Say(key, text.toString(), List.copyOf(parts));
+    }
+
+    /**
+     * A piece someone can record: it has a word or a number. The "." after a value, or the ", " between two values,
+     * can't be recorded, so it gets no piece: otherwise a fully recorded prompt would still have a "missing" piece
+     * and a real phone line would fall back to English for the whole sentence. The text keeps the punctuation.
+     */
+    static boolean recordable(String piece) {
+        return piece.codePoints().anyMatch(Character::isLetterOrDigit);
     }
 
     public Step.Say say(String key) {

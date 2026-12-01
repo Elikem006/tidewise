@@ -46,6 +46,28 @@ class PromptsTest {
     }
 
     @Test
+    void punctuationAloneGetsNoRecordingPiece() {
+        // The "." after a value can't be recorded: no piece for it, so a fully recorded prompt has no missing piece
+        Step.Say notes = prompts.say("cashout.notes", Map.of("notes", "one 50-cedi note"));
+        assertThat(notes.text()).isEqualTo("You will get one 50-cedi note.");   // the text keeps the full stop
+        assertThat(notes.parts()).containsExactly(
+                new Step.Part("cashout.notes.1", "You will get"),
+                new Step.Part(null, "one 50-cedi note"));
+        assertThat(prompts.say("main.welcome", Map.of("name", "Zuweira")).parts())
+                .containsExactly(new Step.Part("main.welcome.1", "Welcome to TideWise,"), new Step.Part(null, "Zuweira"));
+        assertThat(Prompts.recordable(" . ")).isFalse();
+        assertThat(Prompts.recordable(", and ")).isTrue();
+        // every recorded piece of every built-in prompt has something to say
+        for (String key : Prompts.DEFAULTS.keySet()) {
+            Map<String, Object> values = new java.util.HashMap<>();
+            Prompts.placeholders(Prompts.DEFAULTS.get(key)).forEach(n -> values.put(n, "X"));
+            List<Step.Part> parts = prompts.say(key, values).parts();
+            if (parts != null) parts.stream().filter(p -> p.key() != null)
+                    .forEach(p -> assertThat(Prompts.recordable(p.text())).as(p.key()).isTrue());
+        }
+    }
+
+    @Test
     void theVoiceLanesFileWinsOverTheBuiltInText() {
         Prompts p = new Prompts(Map.of("main.menu", "Press 1 for balance."));
         assertThat(p.say("main.menu").text()).isEqualTo("Press 1 for balance.");
