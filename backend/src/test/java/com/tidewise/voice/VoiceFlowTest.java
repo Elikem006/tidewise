@@ -199,7 +199,7 @@ class VoiceFlowTest {
         s = press(press(press(press(call(HERO_PHONE), "2"), HELPER_PHONE), "30"), "1");
         s = press(s, "1234");
         assertThat(keys(s)).containsExactly("limit.daily", "main.menu");
-        assertThat(text(s)).startsWith("This is over your daily limit. You can send 25 cedis more today.");
+        assertThat(text(s)).startsWith("This is over your daily limit. You can still use 25 cedis today.");
     }
 
     @Test

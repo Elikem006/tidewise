@@ -28,6 +28,7 @@ public class SecurityConfig {
             "/api/lender/**",       // consent is the 6-digit share code, rate-limited
             "/api/demo/**",         // DemoController refuses unless tidewise.demo.enabled=true
             "/api/voice/**",        // TideWise Voice: caller identified by her number; money always needs her PIN
+            "/api/agent/**",        // PROTOTYPE agent screen: sample agents, no login; she approves on her phone
             "/", "/*.html", "/assets/**", "/favicon.ico", "/error"
     };
 

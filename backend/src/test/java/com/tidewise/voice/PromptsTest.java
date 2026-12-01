@@ -12,10 +12,10 @@ class PromptsTest {
 
     final Prompts prompts = new Prompts(Map.of());
 
-    /** Every prompt key named in docs/VOICE.md (except the cash-out ones, added with the agent cash-out API). */
+    /** Every prompt key named in docs/VOICE.md. */
     static final List<String> CONTRACT_KEYS = List.of("main.welcome", "main.menu", "balance.say", "send.enter_number",
             "send.enter_amount", "send.readback", "pin.enter", "pin.wrong", "pin.locked", "send.done", "main.goodbye",
-            "limit.daily", "history.say", "lang.menu");
+            "limit.daily", "history.say", "lang.menu", "cashout.readback", "cashout.done");
 
     @Test
     void everyContractKeyHasEnglishText() {

@@ -37,13 +37,21 @@ class CallStore {
         return c;
     }
 
-    /** Rings her phone. If it is already ringing, returns that call instead of ringing twice. */
-    synchronized Call ring(String phone, Call.IncomingReason reason) {
+    /**
+     * Rings her phone. A callback while one is already ringing returns that call instead of ringing twice;
+     * a cash-out approval replaces a ringing callback (the agent is waiting).
+     */
+    synchronized Call ring(String phone, Call.IncomingReason reason, Long cashoutId) {
         Optional<Call> existing = incoming(phone);
-        if (existing.isPresent()) return existing.get();
+        if (existing.isPresent()) {
+            if (reason == Call.IncomingReason.CALLBACK) return existing.get();
+            existing.get().ended = true;
+            ringing.remove(phone);
+        }
         Call c = create(phone);
         c.state = CallState.RINGING;
         c.incomingReason = reason;
+        c.cashoutId = cashoutId;
         c.ringExpiresAt = clock.instant().plus(RING_TTL);
         ringing.put(phone, c.id);
         return c;
