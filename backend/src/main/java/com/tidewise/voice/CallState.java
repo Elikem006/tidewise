@@ -16,6 +16,8 @@ public enum CallState {
     SEND_READBACK,
     /** A large send is waiting out its cooling-off time: 2 cancels it now. */
     SEND_HELD,
+    /** She answered the call that rang because money arrived: who sent how much. */
+    RECEIVE_ALERT,
     CASHOUT_READBACK,
     PIN,
     PIN_LOCKED,
