@@ -44,6 +44,8 @@ Update this in every PR. Keep it short. Last updated: Tue 1 Dec, 11:15.
 - Backend → voice: record every key in `docs/VOICE.md` ("Prompt keys and English text"); `lang.first` needs both languages.
 - Backend → voice: the agent screen should show `notes` from the cash-out response.
 
+- Voice → backend (done on `backend/elikem-fallback`, for Elikem to review): press 5 on the main menu to practise the keypad again; `practice.later` no longer promises it. The talk page button stays for demo resets.
+
 ## Open questions
 - Twi: in the code, not offered (the brief asks for English and Dagbani). Keep it out of the menu?
 - 1 cedi spoken as a coin, 2 cedis as a note: OK?

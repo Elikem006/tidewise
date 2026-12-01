@@ -88,7 +88,7 @@ silence clears it, so `#` twice still goes back.
 | `LANGUAGE_FIRST` | `lang.first` | menu | 1 English, 2 Dagbani → `PRACTICE_OFFER` |
 | `PRACTICE_OFFER` | `practice.offer` | menu, 15 s | any key → `PRACTICE`; silence → main menu |
 | `PRACTICE` | `practice.intro`, then one of `practice.5` `.2` `.1` `.0` `.star` `.hash` | menu | the lesson's key → `practice.good`, next lesson; wrong → `practice.wrong`; 3 wrong → `practice.later`, next lesson; after the last → `practice.good`, `practice.done`, welcome, main menu. 1st silence repeats, 2nd skips to the menu |
-| `MAIN_MENU` | `main.welcome`, `main.keys`, [`main.news`], `main.menu`, [`main.cancel_held`] | menu | 1 balance, 2 send, 3 language, 9 last transactions, [4 cancel the waiting send], # menu again. Before her PIN, `main.news` says only THAT there is news; who sent how much comes after the PIN |
+| `MAIN_MENU` | `main.welcome`, `main.keys`, [`main.news`], `main.menu`, [`main.cancel_held`] | menu | 1 balance, 2 send, 3 language, 9 last transactions, 5 practise the keypad again (not announced in the menu; said in `help.main`), [4 cancel the waiting send], # menu again. Before her PIN, `main.news` says only THAT there is news; who sent how much comes after the PIN |
 | `PIN` | `pin.enter` (send, cash-out) or `pin.enter_view` (balance, history) | PIN | 4 digits; wrong → `pin.wrong` + the PIN prompt; # alone cancels |
 | `PIN_LOCKED` | `pin.locked` | none, `end` | |
 | `BALANCE` | [`receive.missed` ×≤3, `receive.more`, right after the PIN], [`balance.held` …], `balance.say` | menu | 9 last transactions, # main menu |
@@ -128,7 +128,7 @@ replaces any key it has (same `{placeholders}`). Keys are fixed once frozen; wor
 | `practice.hash` | Right of 0 is hash, to go back or finish. Press it. |
 | `practice.wrong` | That is {key}. Try again. |
 | `practice.good` | Good. |
-| `practice.later` | We can practise again later. |
+| `practice.later` | That is fine. We will carry on. |
 | `practice.done` | Practice complete. Star repeats, 0 is help, and hash goes back. |
 | `main.welcome` | Welcome to TideWise, {name}. |
 | `main.keys` | Press star to repeat a message, or 0 on a menu for help. |
@@ -184,7 +184,7 @@ replaces any key it has (same `{placeholders}`). Keys are fixed once frozen; wor
 | `common.invalid` | Sorry, that key is not on the menu. |
 | `common.timeout_goodbye` | We did not hear anything. Goodbye. |
 | `common.error` | Sorry, something went wrong. Please try again later. |
-| `help.main` | Press star to hear a message again, or hash to go back. Names and amounts are read to you before you confirm. |
+| `help.main` | Star repeats, 5 practises the keypad, hash goes back. Names and amounts are read to you before you confirm. |
 | `help.info` | Press hash to go back to the main menu. Press star to hear this again. |
 | `help.send_number` | Type the 10-digit phone number, then press hash. Press hash alone to go back. |
 | `help.amount` | Type the amount in whole cedis, then press hash. Press hash alone to go back. |
