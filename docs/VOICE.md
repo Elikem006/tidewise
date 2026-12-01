@@ -206,14 +206,18 @@ replaces any key it has (same `{placeholders}`). Keys are fixed once frozen; wor
 machine-translated, never text-to-speech. A prompt with placeholders is split into `{key}.1.mp3`, `{key}.2.mp3`, ...
 around the values. Until a recording exists, the phone speaks the English text.
 
-**Dagbani recordings in the repo (1 Dec):** `static/voice/dag/` holds 18 clips from the native speaker, converted
-from .m4a to .mp3 with leading and trailing silence trimmed (no other editing). Whole prompts: `lang.set`,
-`main.goodbye`, `main.menu`, `pin.enter`, `send.enter_amount`, `send.enter_number`. Pieces: `send.done.1-3`,
-`send.readback.1-3`, `cashout.done.1-2`, `cashout.readback.1-2`, `history.say.1`, `balance.say.2`.
-**Not used yet** (the files don't match a piece, or sound longer than their piece; re-record or re-label):
-`main.welcome`, `pin.locked`, `pin.wrong`, `limit.daily` (a whole sentence with the value left out, no piece number),
-`cashout.readback.3` (13 s for "cash."), `cashout.done.3` (the prompt has no third piece). Everything else still falls
-back to the English text, so a Dagbani call is part recorded, part English until the rest is recorded.
+**Dagbani recordings in the repo (1 Dec):** `static/voice/dag/` holds 11 clips from the native speaker, converted from
+.m4a to .mp3 with leading and trailing silence trimmed (no other editing): `lang.set`, `main.goodbye`, `pin.enter`,
+`send.enter_amount`, `send.enter_number`, `send.done.1-3`, `send.readback.1-2`, `history.say.1`.
+The recording script (TideWise_Dagbani_Recording_Script.xlsx) was written from different English than the backend's, so
+these recorded clips were **left out because they would say the wrong thing**: `main.menu` (the script reads 3 = last payments,
+4 = language, 9 = repeat; the real keys are 3 = language, 9 = last transactions, star = repeat), `balance.say.2`,
+`send.readback.3`, `cashout.readback.3` (each says "9 to hear it again" and "0 for the main menu"; the real keys are star and
+hash), `cashout.done.1-2` and `cashout.readback.1-2` (the script puts the agent's name and the amount in a different order
+from the backend). `main.welcome`, `pin.wrong`, `pin.locked` and `limit.daily` were recorded as whole sentences without the
+name, tries, minutes or amount the backend says in them. Fixing any of these means re-recording to the backend's text
+(see "Prompt keys and English text") or changing the script and backend wording together.
+Everything not recorded falls back to the English text, so a Dagbani call is part recorded, part English.
 
 ## Endpoints
 All errors use `{"success": false, "code", "error"}`.
