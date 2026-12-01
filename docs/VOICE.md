@@ -184,7 +184,7 @@ replaces any key it has (same `{placeholders}`). Keys are fixed once frozen; wor
 | `common.invalid` | Sorry, that key is not on the menu. |
 | `common.timeout_goodbye` | We did not hear anything. Goodbye. |
 | `common.error` | Sorry, something went wrong. Please try again later. |
-| `help.main` | Press star to hear a message again, 5 to practise the keypad, or hash to go back. Names and amounts are read to you before you confirm. |
+| `help.main` | Star repeats, 5 practises the keypad, hash goes back. Names and amounts are read to you before you confirm. |
 | `help.info` | Press hash to go back to the main menu. Press star to hear this again. |
 | `help.send_number` | Type the 10-digit phone number, then press hash. Press hash alone to go back. |
 | `help.amount` | Type the amount in whole cedis, then press hash. Press hash alone to go back. |
