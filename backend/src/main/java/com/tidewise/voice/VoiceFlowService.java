@@ -5,6 +5,7 @@ import com.tidewise.common.ApiException;
 import com.tidewise.common.Money;
 import com.tidewise.common.PhoneNumbers;
 import com.tidewise.domain.Language;
+import com.tidewise.wallet.PinGuard;
 import com.tidewise.wallet.WalletProperties;
 import com.tidewise.wallet.WalletService;
 import org.springframework.http.HttpStatus;
@@ -29,6 +30,8 @@ import java.util.Set;
  * - 9 on the main menu plays her last transactions.
  * - A wrong key gets a gentle "sorry" and the same prompt; three in a row also play the help. Never a hang-up.
  * - Silence: first the prompt again, then the help, then a polite goodbye.
+ *
+ * Privacy: balance and history need her PIN once per call (FIN-B: protects PIN and privacy).
  *
  * Money rules (AGENTS.md):
  * - Read-back before money moves: a send always goes amount, read-back, "1", then the PIN.
@@ -161,7 +164,11 @@ public class VoiceFlowService {
             case SEND_AMOUNT -> sendAmount(c, keys);
             case SEND_READBACK -> sendReadbackKey(c, keys);
             case CASHOUT_READBACK -> cashoutReadbackKey(c, keys);
-            case PIN -> c.pinFor == Call.PinFor.CASHOUT ? cashoutPin(c, keys) : pin(c, keys);
+            case PIN -> switch (c.pinFor) {
+                case CASHOUT -> cashoutPin(c, keys);
+                case VIEW -> viewPin(c, keys);
+                case SEND -> pin(c, keys);
+            };
             case LANGUAGE -> languageKey(c, keys);
             default -> throw new ApiException(HttpStatus.CONFLICT, "CALL_ENDED", "This call has ended.");
         };
@@ -192,18 +199,43 @@ public class VoiceFlowService {
 
     private Step mainMenuKey(Call c, String k) {
         return switch (k) {
-            case "1" -> balance(c);
+            case "1" -> viewAfterPin(c, CallState.BALANCE);
             case "2" -> step(c, CallState.SEND_NUMBER, List.of(prompts.say("send.enter_number")), Step.Input.phoneNumber());
             case "3" -> step(c, CallState.LANGUAGE, List.of(prompts.say("lang.menu")), Step.Input.menu());
-            case "9" -> history(c);
+            case "9" -> viewAfterPin(c, CallState.HISTORY);
             case "#" -> mainMenu(c, List.of());
             default -> invalid(c);
         };
     }
 
+    /**
+     * Balance and history are private: the first time in a call, she types her PIN. A correct PIN opens both
+     * for the rest of the call. Moving money still asks for the PIN every time.
+     */
+    private Step viewAfterPin(Call c, CallState target) {
+        if (c.pinVerified) return target == CallState.BALANCE ? balance(c) : history(c);
+        c.pinFor = Call.PinFor.VIEW;
+        c.viewTarget = target;
+        return step(c, CallState.PIN, List.of(prompts.say("pin.enter_view")), Step.Input.pin());
+    }
+
+    private Step viewPin(Call c, String pin) {
+        if (back(pin)) return mainMenu(c, List.of());
+        PinGuard.Check check = wallets.checkPin(c.phone, pin);
+        return switch (check.result()) {
+            case OK -> {
+                c.pinVerified = true;
+                yield c.viewTarget == CallState.HISTORY ? history(c) : balance(c);
+            }
+            case WRONG -> withLeadIn(step(c, CallState.PIN, List.of(prompts.say("pin.enter_view")), Step.Input.pin()),
+                    List.of(prompts.say("pin.wrong", Map.of("tries", tries(check.attemptsLeft())))));
+            case LOCKED -> locked(c);
+        };
+    }
+
     private Step balance(Call c) {
         BigDecimal b = wallets.balance(c.phone);
-        return step(c, CallState.BALANCE, List.of(prompts.say("balance.say", Map.of("balance", Money.spoken(b)))), Step.Input.menu());
+        return step(c, CallState.BALANCE, List.of(prompts.say("balance.say", Map.of("balance", Prompts.amount(b)))), Step.Input.menu());
     }
 
     private Step history(Call c) {
@@ -263,7 +295,7 @@ public class VoiceFlowService {
     private Step sendReadback(Call c) {
         String place = c.sendToPlace == null || c.sendToPlace.isBlank() ? "TideWise" : c.sendToPlace;
         return step(c, CallState.SEND_READBACK, List.of(prompts.say("send.readback", Map.of(
-                "amount", Money.spoken(c.sendAmount), "name", c.sendToName, "place", place))), Step.Input.menu());
+                "amount", Prompts.amount(c.sendAmount), "name", c.sendToName, "place", place))), Step.Input.menu());
     }
 
     private Step sendReadbackKey(Call c, String k) {
@@ -287,15 +319,18 @@ public class VoiceFlowService {
         } catch (ApiException e) {
             return mainMenu(c, List.of(prompts.say("common.error")));
         }
+        if (o.status() != WalletService.Status.WRONG_PIN && o.status() != WalletService.Status.PIN_LOCKED) {
+            c.pinVerified = true; // the PIN was right, whatever happened to the payment
+        }
         return switch (o.status()) {
-            case OK -> mainMenu(c, List.of(prompts.say("send.done", Map.of("amount", Money.spoken(o.amount()),
-                    "name", c.sendToName, "balance", Money.spoken(o.balanceAfter())))));
+            case OK -> mainMenu(c, List.of(prompts.say("send.done", Map.of("amount", Prompts.amount(o.amount()),
+                    "name", c.sendToName, "balance", Prompts.amount(o.balanceAfter())))));
             case WRONG_PIN -> wrongPin(c, o.attemptsLeft());
             case PIN_LOCKED -> locked(c);
             case INSUFFICIENT_FUNDS -> mainMenu(c, List.of(prompts.say("send.insufficient",
-                    Map.of("balance", Money.spoken(wallets.balance(c.phone))))));
+                    Map.of("balance", Prompts.amount(wallets.balance(c.phone))))));
             case OVER_LIMIT -> mainMenu(c, List.of(prompts.say("limit.daily",
-                    Map.of("remaining", Money.spoken(wallets.remainingToday(c.phone))))));
+                    Map.of("remaining", Prompts.amount(wallets.remainingToday(c.phone))))));
         };
     }
 
@@ -310,7 +345,7 @@ public class VoiceFlowService {
         CashoutService.Details d = cashouts.details(c.cashoutId);
         if (!d.waiting()) return goodbye(c, "cashout.expired");
         return step(c, CallState.CASHOUT_READBACK, List.of(prompts.say("cashout.readback", Map.of(
-                "name", d.agentFirstName(), "place", d.agentPlace(), "amount", Money.spoken(d.amount())))), Step.Input.menu());
+                "name", d.agentFirstName(), "place", d.agentPlace(), "amount", Prompts.amount(d.amount())))), Step.Input.menu());
     }
 
     private Step cashoutReadbackKey(Call c, String k) {
@@ -337,14 +372,14 @@ public class VoiceFlowService {
         if (a.outcome() == null) return goodbye(c, "cashout.expired");
         WalletService.Outcome o = a.outcome();
         return switch (o.status()) {
-            case OK -> goodbye(c, List.of(prompts.say("cashout.done", Map.of("amount", Money.spoken(o.amount()),
-                    "balance", Money.spoken(o.balanceAfter()))), prompts.say("main.goodbye")));
+            case OK -> goodbye(c, List.of(prompts.say("cashout.done", Map.of("amount", Prompts.amount(o.amount()),
+                    "balance", Prompts.amount(o.balanceAfter()))), prompts.say("main.goodbye")));
             case WRONG_PIN -> wrongPin(c, o.attemptsLeft());
             case PIN_LOCKED -> locked(c);
             case INSUFFICIENT_FUNDS -> goodbye(c, List.of(prompts.say("cashout.insufficient",
-                    Map.of("balance", Money.spoken(wallets.balance(c.phone)))), prompts.say("main.goodbye")));
+                    Map.of("balance", Prompts.amount(wallets.balance(c.phone)))), prompts.say("main.goodbye")));
             case OVER_LIMIT -> goodbye(c, List.of(prompts.say("limit.daily",
-                    Map.of("remaining", Money.spoken(wallets.remainingToday(c.phone)))), prompts.say("main.goodbye")));
+                    Map.of("remaining", Prompts.amount(wallets.remainingToday(c.phone)))), prompts.say("main.goodbye")));
         };
     }
 

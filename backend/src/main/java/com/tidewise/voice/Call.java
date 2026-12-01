@@ -33,9 +33,13 @@ final class Call {
 
     /** Set on a cash-out approval call. */
     Long cashoutId;
-    /** What the PIN step approves. */
-    enum PinFor { SEND, CASHOUT }
+    /** What the PIN step approves. VIEW opens balance and history for the rest of the call. */
+    enum PinFor { SEND, CASHOUT, VIEW }
     PinFor pinFor = PinFor.SEND;
+    /** Where a VIEW PIN leads once it is right. */
+    CallState viewTarget;
+    /** True once she has typed a correct PIN in this call. Balance and history need it; money needs it every time. */
+    boolean pinVerified;
 
     // Send in progress
     String sendTo;
