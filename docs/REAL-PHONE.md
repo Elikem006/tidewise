@@ -1,11 +1,66 @@
-# TideWise Voice on a real button phone (Twilio)
+# TideWise Voice on a real button phone
 
-**Prototype: simulated wallet, sample data.** The phone line is real. The money is not.
+**Prototype: simulated wallet, sample data.** The phone and the texts are real. The money is not.
 
-The stage demo stays the browser phone (`/talk/index.html`). This runbook puts the same call on a real button phone,
-as a bonus moment, with the browser phone as the fallback at every step.
+The stage demo stays the browser phone (`/talk/index.html`). There are two ways to bring in the real button phone:
 
-Africa's Talking voice doesn't cover Ghana numbers, so the real line is a **Twilio trial account**.
+| | **A. Android SMS (the plan for Wednesday)** | **B. Twilio voice** |
+|---|---|---|
+| The button phone gets | Real SMS receipts from a Ghana number | Real calls and SMS |
+| The calls | Stay on the browser phone | Ring the button phone |
+| Cost | The spare SIM's normal SMS rate | A paid Twilio account: **trials are unavailable in Ghana** |
+| Internet | None: the laptop and the spare phone share a hotspot | A tunnel (cloudflared) |
+
+Africa's Talking voice doesn't cover Ghana numbers, so it isn't an option for the calls.
+
+# A. Android SMS: real receipts on the button phone
+
+A spare Android phone (5.0 or later) with a SIM that has SMS credit texts the receipts, using the open-source app
+**SMS Gateway for Android** in **Local Server** mode. The backend tells it what to send over the local network. The
+same `REAL_PHONES` guard applies: only the button phone is ever texted, and everyone else's texts stay in the outbox.
+
+## A1. Set up the spare phone (once)
+1. Install the app from its GitHub releases page (https://github.com/capcom6/android-sms-gateway/releases; take the
+   latest release marked "Latest", not a "Pre-release"). Android asks you to allow installs from this source.
+2. Open it, turn on **Local Server**, and tap **Start Service**. Allow it to send SMS.
+3. The Local Server section shows the phone's **address** (e.g. `192.168.43.1:8080`), a **username** and a **password**.
+4. Put the laptop and the spare phone on **the same network**: the laptop's hotspot, or the spare phone's hotspot.
+   No internet is needed. On stage, use a hotspot, not the venue Wi-Fi (venue networks often block phones from
+   reaching each other).
+
+## A2. Fill in and start
+1. In `..\real-phone.local.ps1` (next to the `tidewise` folder, not inside it), fill in `RealPhone` (the button phone),
+   `AndroidSmsUrl` (`http://<the address from A1>/message`, e.g. `http://192.168.43.1:8080/message`),
+   `AndroidSmsUser` and `AndroidSmsPassword`.
+2. Stop any other TideWise server (Ctrl+C in its window), then start this one:
+   `powershell -ExecutionPolicy Bypass -File ..\real-phone.local.ps1`.
+   The log says `SMS: Android phone at http://…/message, only to the 1 phone(s) in REAL_PHONES`.
+3. Open `http://localhost:8080/talk/index.html` and click **Start demo**.
+
+## A3. The check
+1. **Stage cash-out of 50:** on the agent screen, enter `0245100001` and `50`, then **Request cash-out**. Answer on the
+   browser phone, press **1**, then **1234**. The agent screen turns **Approved**.
+2. Within a few seconds the **button phone** gets "TideWise: You withdrew GHS50 at Kofi at Aboabo Market … Notes 1x50 …".
+3. Also try `tw.ps1 receive` (Rabi sends 20): the button phone gets the "You received GHS20" text.
+
+## A4. If something goes wrong
+| The log says | What it means | Fix |
+|---|---|---|
+| `SMS_MODE=android but ANDROID_SMS_URL … is missing` | A slot in the script is empty | Fill it in; the script names the empty ones |
+| `Android SMS to 024****… failed: ConnectException` | The laptop can't reach the spare phone | Same hotspot for both; Local Server started; the address and port match the app |
+| `… failed: SocketTimeoutException` | The phone is reachable but slow, or asleep | Wake it; keep the app open; turn off battery saving for the app |
+| `… failed: HTTP 401` | Wrong username or password | Copy them again from the app |
+| `… failed on the phone` | The phone tried and the SIM refused | SMS credit on the spare SIM; signal |
+| `not texting 024****…: not in REAL_PHONES` | That number isn't listed (as intended for Rabi and Issahaku) | For Zuweira: `RealPhone` in the script |
+
+A failed text is never a failed payment: the receipt is still in the outbox (`tw.ps1 sms`), and every confirmation
+is spoken on the call anyway.
+
+# B. Twilio voice (needs a paid account in Ghana)
+
+Twilio shows "Trials are unavailable in Ghana" and offers only a paid, pay-as-you-go account. The steps below were
+written for a trial. With a paid account there is no trial notice and no need to verify the phone, but you buy the
+number and pay per call. Start the script with `-Mode twilio -PublicUrl https://….trycloudflare.com`.
 
 ## How it works
 - **She gets a ring** (a cash-out approval, money received, a callback): TideWise asks Twilio to ring the real phone.
@@ -28,7 +83,7 @@ Africa's Talking voice doesn't cover Ghana numbers, so the real line is a **Twil
   can't be turned off again, which is fine for a throwaway trial account.
 
 ## 1. Sign-ups (Elikem does these)
-1. A **Twilio trial** account. Note the **Account SID** and **Auth Token** (Console home).
+1. A **Twilio** account (paid in Ghana). Note the **Account SID** and **Auth Token** (Console home).
 2. Get the trial's free **Twilio phone number** (Phone Numbers → Buy a number; it's free on a trial).
 3. **Verify the button phone:** Phone Numbers → Verified Caller IDs → add it, and enter the code it receives.
    A trial can only call and text verified numbers.
@@ -43,8 +98,8 @@ Africa's Talking voice doesn't cover Ghana numbers, so the real line is a **Twil
 
    | Variable | Value |
    |---|---|
-   | `VOICE_MODE` | `twilio` |
-   | `SMS_MODE` | `twilio` (or `log` to keep texts on screen) |
+   | `VOICE_MODE` | `twilio` (set by `-Mode twilio`) |
+   | `SMS_MODE` | `twilio` |
    | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | from the Twilio console |
    | `TWILIO_NUMBER` | the Twilio number, `+1…` |
    | `REAL_PHONES` | `0245100001=<the button phone's number>` |
@@ -53,7 +108,7 @@ Africa's Talking voice doesn't cover Ghana numbers, so the real line is a **Twil
 ## 3. Start (in this order)
 1. **Window 1, the tunnel:** `cloudflared tunnel --url http://localhost:8080`. Copy the `https://….trycloudflare.com`
    address it prints. It changes every time the tunnel starts.
-2. **Window 2, the backend:** `powershell -ExecutionPolicy Bypass -File ..\real-phone.local.ps1 -PublicUrl https://….trycloudflare.com`.
+2. **Window 2, the backend:** `powershell -ExecutionPolicy Bypass -File ..\real-phone.local.ps1 -Mode twilio -PublicUrl https://….trycloudflare.com`.
    It's ready at "Started TideWiseApplication". The log says `Voice: Twilio, outbound calls only to the 1 phone(s) in REAL_PHONES`.
 3. **Twilio console:** Phone Numbers → your number → Voice → "A call comes in": Webhook,
    `https://….trycloudflare.com/api/voice/twilio`, HTTP POST. Save. **Do this again whenever the tunnel address changes.**

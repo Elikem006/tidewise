@@ -23,7 +23,7 @@ Update this in every PR. Keep it short. Last updated: Tue 1 Dec, evening.
 | — | Africa's Talking voice adapter (real phone line; not tried live) | Built (#16) |
 | — | USSD error safety | Built (#13, independent) |
 | — | Demo `clear`; safety alert beats a money ring; practice offer 15 s | Merged (#19, #20) |
-| — | Real button phone over Twilio (`VOICE_MODE=twilio`, `SMS_MODE=twilio`), guarded by `REAL_PHONES` | PR open, needs a teammate's OK (`docs/REAL-PHONE.md`) |
+| — | Real SMS receipts on the button phone from a spare Android phone (`SMS_MODE=android`), and a Twilio voice line (paid only in Ghana), both guarded by `REAL_PHONES` | PR #21 open, needs a teammate's OK (`docs/REAL-PHONE.md`) |
 
 **Merge order:** #2 → #3 → … → #12 → #14 → #15 → #16 (each one's base moves to `main` as the one below merges).
 #13 goes into `main` any time. Fastest review: one pass over the compare view `main...backend/at-voice`.
@@ -51,5 +51,5 @@ Update this in every PR. Keep it short. Last updated: Tue 1 Dec, evening.
 ## Open questions
 - Twi: in the code, not offered (the brief asks for English and Dagbani). Keep it out of the menu?
 - 1 cedi spoken as a coin, 2 cedis as a note: OK?
-- Real phone on stage? Africa's Talking voice doesn't cover Ghana, so it's Twilio (a trial account). Default: browser phone for the core journey; the real phone ringing is a bonus moment.
+- Real phone on stage? Africa's Talking voice doesn't cover Ghana, and Twilio has no trial in Ghana. Plan: the browser phone for the calls, and real SMS receipts on the button phone from a spare Android phone.
 - Known and left until after the freeze: anyone can look up a cash-out by its id (`GET /api/agent/cashouts/{id}`).
