@@ -22,6 +22,6 @@ public class HealthController {
     @GetMapping("/api/health")
     public Map<String, Object> health() {
         return Map.of("status", "ok", "service", "tidewise",
-                "momo", momo.mode(), "sms", sms instanceof LogOnlySmsGateway ? "outbox" : "africastalking");
+                "momo", momo.mode(), "sms", sms instanceof LogOnlySmsGateway ? "outbox" : "live");
     }
 }

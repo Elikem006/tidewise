@@ -24,6 +24,7 @@ Update this in every PR. Keep it short. Last updated: Tue 1 Dec, evening (data-s
 | — | USSD error safety | Built (#13, independent) |
 | — | Demo `clear`; safety alert beats a money ring; practice offer 15 s | Merged (#19, #20) |
 | — | Data-sharing consent: asked once after her first send, a yes needs her PIN, menu 8 stops it, only the choice is stored | Built, `[CONTRACT]` PR open (`docs/VOICE.md` "Data sharing") |
+| — | Real SMS receipts on the button phone from a spare Android phone (`SMS_MODE=android`), and a Twilio voice line (paid only in Ghana), both guarded by `REAL_PHONES` | PR #21 open, needs a teammate's OK (`docs/REAL-PHONE.md`) |
 
 **Merge order:** #2 → #3 → … → #12 → #14 → #15 → #16 (each one's base moves to `main` as the one below merges).
 #13 goes into `main` any time. Fastest review: one pass over the compare view `main...backend/at-voice`.
@@ -64,4 +65,5 @@ Update this in every PR. Keep it short. Last updated: Tue 1 Dec, evening (data-s
 - 1 cedi spoken as a coin, 2 cedis as a note: OK?
 - Real Africa's Talking number on stage, or browser phone only? Default: browser phone only.
 - Data-sharing question on stage? It comes after a send, which isn't in the stage script. `VOICE_DATA_OFFER=false` turns it off.
+- Real phone on stage? Africa's Talking voice doesn't cover Ghana, and Twilio has no trial in Ghana. Plan: the browser phone for the calls, and real SMS receipts on the button phone from a spare Android phone.
 - Known and left until after the freeze: anyone can look up a cash-out by its id (`GET /api/agent/cashouts/{id}`).

@@ -35,17 +35,20 @@ public class AtVoiceController {
     private final AtVoiceXml xml;
     private final VoiceProperties props;
     private final Prompts prompts;
+    private final com.tidewise.common.RealPhones realPhones;
 
     /** AT sessionId → our callId */
     private final Map<String, String> sessions = new ConcurrentHashMap<>();
     /** our callId → the last Step sent, to send again if AT asks with an old stepId, and to read its input */
     private final Map<String, Step> last = new ConcurrentHashMap<>();
 
-    public AtVoiceController(VoiceFlowService flow, AtVoiceXml xml, VoiceProperties props, Prompts prompts) {
+    public AtVoiceController(VoiceFlowService flow, AtVoiceXml xml, VoiceProperties props, Prompts prompts,
+                             com.tidewise.common.RealPhones realPhones) {
         this.flow = flow;
         this.xml = xml;
         this.props = props;
         this.prompts = prompts;
+        this.realPhones = realPhones;
     }
 
     @PostMapping(value = "/api/voice/at", produces = MediaType.APPLICATION_XML_VALUE)
@@ -65,8 +68,8 @@ public class AtVoiceController {
         String known = sessionId == null ? null : sessions.get(sessionId);
         try {
             if (known != null) return render(flow.current(known));   // AT asked again on the main URL
-            Step s = "outbound".equalsIgnoreCase(direction) ? answer(customer(callerNumber, destinationNumber))
-                    : flow.start(callerNumber);
+            Step s = "outbound".equalsIgnoreCase(direction) ? answer(sampleOf(customer(callerNumber, destinationNumber)))
+                    : flow.start(sampleOf(callerNumber));
             if (sessionId != null) sessions.put(sessionId, s.callId());
             return render(s);
         } catch (RuntimeException e) {
@@ -85,6 +88,11 @@ public class AtVoiceController {
         if (dest != null && !dest.equals(ours)) return dest;
         if (caller != null && !caller.equals(ours)) return caller;
         throw ApiException.badRequest("No customer number on this call");
+    }
+
+    /** A real phone listed in REAL_PHONES stands for its sample wallet; any other number is itself. */
+    private String sampleOf(String number) {
+        return realPhones.toSample(number).orElse(number);
     }
 
     @PostMapping(value = "/api/voice/at/{callId}/input", produces = MediaType.APPLICATION_XML_VALUE)
